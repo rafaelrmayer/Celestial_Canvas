@@ -23,6 +23,7 @@ summary{cursor:pointer;font-weight:600;padding:6px}a{color:#b7cbff}
 .scroll-table{overflow:auto;max-height:320px}table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:8px;border-bottom:1px solid #34476c}
 #catalog-coordinates input{width:110px}
+#frame-preview{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 var(--frame-width,0) var(--frame-color,transparent)}
 </style>
 </head>
 <body>
@@ -42,7 +43,19 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #34476c}
 <div class="sky-view" id="sky-view">
 <video id="camera-view" playsinline muted hidden></video>
 <canvas id="sky" tabindex="0" aria-label="Mapa interativo de Órion" aria-describedby="instructions">Use um navegador com suporte a Canvas.</canvas>
+<div id="frame-preview" aria-hidden="true"></div>
 </div>
+<form id="photo">
+  <label for="photo-frame">Moldura</label>
+  <select id="photo-frame">
+    <option value="night">Azul-noite</option>
+    <option value="gold">Dourada</option>
+    <option value="white">Branca</option>
+    <option value="none">Sem moldura</option>
+  </select>
+  <input id="photo-name" maxlength="60" aria-label="Título da foto (opcional)" placeholder="Título da foto (opcional)">
+  <button class="primary" id="photo-button">Tirar foto</button>
+</form>
 <p id="status" role="status"></p>
 <div class="tools">
   <button id="undo">Desfazer</button><button id="hint">Dica</button><button id="move" aria-pressed="false">Mover céu</button><button id="center">Centralizar</button>
@@ -51,10 +64,7 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #34476c}
   <label for="name">Nome da criação</label><input id="name" maxlength="60" required>
   <button class="primary">Salvar</button>
 </form>
-<form id="photo" hidden>
-  <label for="photo-name">Nome da constelação</label><input id="photo-name" maxlength="60" required>
-  <button class="primary" id="photo-button">Baixar foto</button>
-</form>
+
 <div class="tools" id="saved" hidden><label for="creations">Minhas criações</label><select id="creations"><option value="">Escolha uma criação</option></select></div>
 <details id="guide">
   <summary>Catálogo de estrelas offline</summary>
@@ -476,7 +486,6 @@ function setMode(next) {
   byId('practice').setAttribute('aria-pressed', practice);
   byId('free').setAttribute('aria-pressed', !practice);
   byId('save').hidden = practice || !video.hidden;
-  byId('photo').hidden = practice || video.hidden;
   byId('move').hidden = byId('center').hidden = !video.hidden;
   byId('hint').hidden = !practice;
   byId('saved').hidden = practice || !video.hidden || !creations.length;
@@ -725,11 +734,29 @@ cameraButton.onclick = async () => {
         : 'A câmera ou o detector não pôde iniciar. Tente novamente.');
   }
 };
+const photoFrames = {
+  night: {color:'#171e3c', width:12},
+  gold: {color:'#dfb76d', width:8},
+  white: {color:'#f3f1ea', width:12},
+  none: {color:'transparent', width:0}
+};
+function currentFrame() {
+  return photoFrames[byId('photo-frame').value] || photoFrames.night;
+}
+function previewFrame() {
+  const frame = currentFrame();
+  const preview = byId('frame-preview');
+  preview.style.setProperty('--frame-width', frame.width + 'px');
+  preview.style.setProperty('--frame-color', frame.color);
+}
+byId('photo-frame').onchange = previewFrame;
+previewFrame();
+
 byId('photo').onsubmit = event => {
   event.preventDefault();
   const name = byId('photo-name').value.trim();
-  if (!name || !cameraStrokes.length || video.hidden || video.readyState < 2) {
-    byId('status').textContent = 'Com a câmera ligada, termine um desenho e dê um nome à constelação.';
+  if (!width || !height || (!video.hidden && video.readyState < 2)) {
+    byId('status').textContent = 'Aguarde o visor ficar pronto para tirar a foto.';
     return;
   }
 
@@ -743,22 +770,41 @@ byId('photo').onsubmit = event => {
     return;
   }
   photo.scale(output.width / width, output.height / height);
-  const cover = Math.max(width / video.videoWidth, height / video.videoHeight);
-  const videoWidth = video.videoWidth * cover;
-  const videoHeight = video.videoHeight * cover;
-  photo.drawImage(video, (width - videoWidth) / 2, (height - videoHeight) / 2, videoWidth, videoHeight);
-  cameraStrokes.forEach(stroke => drawCameraStroke(stroke, '#c4aaff', photo));
+  if (video.hidden) {
+    const background = photo.createRadialGradient(width * .55, height * .7, 0,
+      width * .55, height * .7, Math.max(width, height) * .7);
+    background.addColorStop(0, '#202446');
+    background.addColorStop(.5, '#10192f');
+    background.addColorStop(1, '#090f20');
+    photo.fillStyle = background;
+    photo.fillRect(0, 0, width, height);
+  } else {
+    const cover = Math.max(width / video.videoWidth, height / video.videoHeight);
+    const videoWidth = video.videoWidth * cover;
+    const videoHeight = video.videoHeight * cover;
+    photo.drawImage(video, (width - videoWidth) / 2, (height - videoHeight) / 2, videoWidth, videoHeight);
+  }
+  photo.drawImage(canvas, 0, 0, width, height);
 
-  const margin = Math.min(18, width / 12);
-  const caption = photo.createLinearGradient(0, height - 66, 0, height);
-  caption.addColorStop(0, 'rgba(0,0,0,0)');
-  caption.addColorStop(1, 'rgba(0,0,0,.9)');
-  photo.fillStyle = caption;
-  photo.fillRect(0, height - 66, width, 66);
-  photo.fillStyle = '#fff';
-  photo.font = '600 20px system-ui';
-  photo.textBaseline = 'bottom';
-  photo.fillText(name, margin, height - margin, width - 2 * margin);
+  const frame = currentFrame();
+  if (name) {
+    const margin = frame.width + 12;
+    const caption = photo.createLinearGradient(0, height - 66, 0, height);
+    caption.addColorStop(0, 'rgba(0,0,0,0)');
+    caption.addColorStop(1, 'rgba(0,0,0,.9)');
+    photo.fillStyle = caption;
+    photo.fillRect(0, height - 66, width, 66);
+    photo.fillStyle = '#fff';
+    photo.font = '600 20px system-ui';
+    photo.textBaseline = 'bottom';
+    photo.fillText(name, margin, height - margin, width - 2 * margin);
+  }
+  if (frame.width) {
+    photo.strokeStyle = frame.color;
+    photo.lineWidth = frame.width;
+    const inset = frame.width / 2;
+    photo.strokeRect(inset, inset, width - frame.width, height - frame.width);
+  }
 
   const button = byId('photo-button');
   button.disabled = true;
