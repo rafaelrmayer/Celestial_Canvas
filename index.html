@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Celestial Canvas</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#080d19;color:#e9effb}
+*{box-sizing:border-box}body{margin:0}main{width:min(100% - 28px,960px);margin:28px auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:clamp(1.7rem,4vw,2.7rem);font-weight:600;letter-spacing:-.045em}
+small,p{color:#b8c6e0}nav,.tools,form{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0;align-items:center}
+button,input,select{font:inherit;color:inherit;background:#131e33;border:1px solid #34476c;border-radius:9px;padding:9px 13px}
+button{cursor:pointer;min-height:44px}button[aria-pressed=true],button.primary{background:#b7cbff;color:#101e36;border-color:#b7cbff}
+button:focus-visible,input:focus-visible,select:focus-visible,canvas:focus-visible{outline:2px solid #b7cbff;outline-offset:3px}
+canvas{display:block;width:100%;height:clamp(330px,58vh,590px);border:1px solid #34476c;border-radius:16px;touch-action:none;background:radial-gradient(ellipse at 55% 70%,#202446,#10192f 50%,#090f20)}
+#status{min-height:1.5em;margin:10px 0}input{max-width:100%}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Celestial Canvas</h1><small>Céu simulado</small></header>
+<nav aria-label="Modo de desenho"><button id="practice" aria-pressed="true">Traçar Órion</button><button id="free" aria-pressed="false">Desenho livre</button></nav>
+<p id="instructions">Arraste de uma estrela a outra ou selecione duas estrelas pelo teclado.</p>
+<canvas id="sky" tabindex="0" aria-label="Mapa interativo de Órion" aria-describedby="instructions">Use um navegador com suporte a Canvas.</canvas>
+<p id="status" role="status"></p>
+<div class="tools">
+  <button id="undo">Desfazer</button><button id="hint">Dica</button><button id="move" aria-pressed="false">Mover céu</button><button id="center">Centralizar</button>
+</div>
+<form id="save" hidden>
+  <label for="name">Nome da criação</label><input id="name" maxlength="60" required>
+  <button class="primary">Salvar</button>
+</form>
+<div class="tools" id="saved" hidden><label for="creations">Minhas criações</label><select id="creations"><option value="">Escolha uma criação</option></select></div>
+</main>
+<script src="validation.js"></script>
+<script>
+const byId = id => document.getElementById(id);
+const canvas = byId('sky');
+const ctx = canvas.getContext('2d');
+const catalog = {
+  Betelgeuse: [88.79, 7.41], Bellatrix: [81.28, 6.35],
+  Mintaka: [83.00, -0.30], Alnilam: [84.05, -1.20], Alnitak: [85.19, -1.94],
+  Rigel: [78.63, -8.20], Saiph: [86.94, -9.67]
+};
+const stars = Object.keys(catalog);
+const background = Array.from({ length: 190 }, (_, i) => [
+  62 + ((i * 37.114) % 46), -19 + ((i * 13.917) % 40), .25 + (i % 12) / 18
+]);
+const storageKey = 'celestial-canvas-creations-v1';
+let creations;
+try { creations = JSON.parse(localStorage.getItem(storageKey)) || []; }
+catch { creations = []; }
+let mode = 'practice', edges = [], strokes = [], active, selected, hint;
+let keyboardIndex = -1, moving = false, revision = 0;
+let center = [84, -1], width, height, scale;
+let verdict = validateOrion(edges);
+const project = ([ra, dec]) => [width / 2 - (ra - center[0]) * scale, height / 2 - (dec - center[1]) * scale];
+const unproject = ([x, y]) => [center[0] + (width / 2 - x) / scale, center[1] + (height / 2 - y) / scale];
+const edgeKey = edge => [...edge].sort().join('|');
+
+function line(points, color, weight = 2) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = weight;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  points.map(project).forEach(([x,y], i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+  ctx.stroke();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, width, height);
+  background.forEach(([ra, dec, opacity]) => {
+    const [x,y] = project([ra, dec]);
+    ctx.fillStyle = 'rgba(210,225,255,' + opacity + ')';
+    ctx.fillRect(x, y, opacity * 2, opacity * 2);
+  });
+  if (mode === 'practice') {
+    const correct = new Set(verdict.correct.map(edgeKey));
+    edges.forEach(edge => line(edge.map(name => catalog[name]), correct.has(edgeKey(edge)) ? '#79ebca' : '#ffac9f', 3));
+    if (hint) {
+      ctx.setLineDash([5, 6]);
+      line(hint.map(name => catalog[name]), '#b7cbff');
+      ctx.setLineDash([]);
+    }
+  } else strokes.forEach(stroke => line(stroke, '#c4aaff', 3));
+  if (active?.points) line(active.points, '#dce5ff');
+  for (const name of stars) {
+    const [x,y] = project(catalog[name]);
+    ctx.beginPath();
+    ctx.arc(x, y, 4, 0, Math.PI * 2);
+    ctx.fillStyle = name === 'Betelgeuse' ? '#ffd1ae' : '#edf5ff';
+    ctx.fill();
+    if (name === selected || name === stars[keyboardIndex]) {
+      ctx.beginPath();
+      ctx.arc(x,y,10,0,Math.PI*2);
+      ctx.strokeStyle = '#b7cbff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.font = '12px system-ui';
+    ctx.fillStyle = '#e1ebff';
+    ctx.textAlign = name === 'Alnitak' ? 'right' : 'left';
+    ctx.fillText(name, x + (name === 'Alnitak' ? -7 : 7), y + (name === 'Alnilam' ? 16 : -7));
+  }
+}
+
+function resize() {
+  const rect = canvas.getBoundingClientRect();
+  width = rect.width;
+  height = rect.height;
+  scale = Math.min(width / 17, height / 23);
+  const density = window.devicePixelRatio || 1;
+  canvas.width = Math.round(width * density);
+  canvas.height = Math.round(height * density);
+  ctx.setTransform(density, 0, 0, density, 0, 0);
+  draw();
+}
+
+function showVerdict() {
+  const { correct, extra, total } = verdict;
+  byId('status').textContent = correct.length === total && !extra.length
+    ? 'Órion completo!'
+    : correct.length + ' de ' + total + ' ligações certas' +
+      (extra.length ? ' · ' + extra.length + ' fora do traçado' : '') + '.';
+  draw();
+}
+
+async function judge() {
+  const current = ++revision;
+  verdict = validateOrion(edges);
+  showVerdict();
+  if (!location.protocol.startsWith('http')) return;
+  try {
+    const response = await fetch('/api/constellations/orion/validate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({edges})
+    });
+    if (!response.ok) return;
+    const result = await response.json();
+    if (current === revision && mode === 'practice') {
+      verdict = result;
+      showVerdict();
+    }
+  } catch { /* The same validator runs locally during offline use. */ }
+}
+
+function connect(a, b) {
+  if (a !== b && !edges.some(edge => edgeKey(edge) === edgeKey([a,b])) && edges.length < 100) {
+    edges.push([a,b]);
+    hint = undefined;
+    judge();
+  }
+}
+function choose(name) {
+  if (selected) {
+    connect(selected, name);
+    selected = undefined;
+  } else {
+    selected = name;
+    byId('status').textContent = name + ' selecionada. Escolha outra estrela.';
+  }
+  draw();
+}
+function position(event) {
+  const r = canvas.getBoundingClientRect();
+  return [event.clientX - r.left, event.clientY - r.top];
+}
+function nearest([x,y]) {
+  let result, distance = 22;
+  for (const name of stars) {
+    const [sx,sy] = project(catalog[name]);
+    const next = Math.hypot(x-sx,y-sy);
+    if (next < distance) { distance = next; result = name; }
+  }
+  return result;
+}
+canvas.addEventListener('pointerdown', event => {
+  if (active || event.button !== 0) return;
+  const pos = position(event);
+  const start = nearest(pos);
+  if (!moving && mode === 'practice' && !start) return;
+  canvas.setPointerCapture(event.pointerId);
+  active = { id: event.pointerId, pos, start, pan: moving };
+  if (!moving) active.points = [mode === 'practice' ? catalog[start] : unproject(pos)];
+  draw();
+});
+canvas.addEventListener('pointermove', event => {
+  if (active?.id !== event.pointerId) return;
+  const pos = position(event);
+  if (active.pan) {
+    center = [center[0] + (pos[0] - active.pos[0]) / scale, center[1] + (pos[1] - active.pos[1]) / scale];
+    active.pos = pos;
+  } else if (mode === 'practice') {
+    active.points[1] = unproject(pos);
+  } else if (active.points.length < 5000) {
+    active.points.push(unproject(pos));
+  }
+  draw();
+});
+canvas.addEventListener('pointerup', event => {
+  if (active?.id !== event.pointerId) return;
+  const trace = active;
+  active = undefined;
+  if (!trace.pan && mode === 'practice') {
+    const end = nearest(position(event));
+    if (end && end !== trace.start) {
+      selected = undefined;
+      connect(trace.start, end);
+    } else if (end) choose(end);
+  } else if (!trace.pan && mode === 'free') {
+    if (trace.points.length > 1) strokes.push(trace.points);
+  }
+  draw();
+});
+function cancelPointer(event) {
+  if (active?.id === event.pointerId) { active = undefined; draw(); }
+}
+canvas.addEventListener('lostpointercapture', cancelPointer);
+canvas.addEventListener('pointercancel', cancelPointer);
+canvas.addEventListener('keydown', event => {
+  if (mode !== 'practice') return;
+  if (['ArrowRight','ArrowLeft','ArrowDown','ArrowUp'].includes(event.key)) {
+    const forward = ['ArrowRight','ArrowDown'].includes(event.key);
+    keyboardIndex = keyboardIndex < 0 ? (forward ? 0 : stars.length - 1)
+      : (keyboardIndex + (forward ? 1 : stars.length - 1)) % stars.length;
+    byId('status').textContent = stars[keyboardIndex];
+    draw();
+  } else if (['Enter',' '].includes(event.key) && keyboardIndex >= 0) {
+    choose(stars[keyboardIndex]);
+  } else return;
+  event.preventDefault();
+});
+
+function setMode(next) {
+  mode = next;
+  active = selected = undefined;
+  moving = false;
+  byId('move').setAttribute('aria-pressed', 'false');
+  keyboardIndex = -1;
+  const practice = mode === 'practice';
+  byId('practice').setAttribute('aria-pressed', practice);
+  byId('free').setAttribute('aria-pressed', !practice);
+  byId('save').hidden = practice;
+  byId('hint').hidden = !practice;
+  byId('saved').hidden = practice || !creations.length;
+  byId('instructions').textContent = practice
+    ? 'Arraste entre estrelas. Pelo teclado, use as setas e Enter.'
+    : 'Arraste para desenhar e solte para levantar a caneta.';
+  if (practice) showVerdict();
+  else { byId('status').textContent = ''; draw(); }
+}
+byId('practice').onclick = () => setMode('practice');
+byId('free').onclick = () => setMode('free');
+byId('undo').onclick = () => {
+  if (mode === 'practice') { edges.pop(); hint = undefined; judge(); }
+  else { strokes.pop(); draw(); }
+};
+byId('hint').onclick = () => {
+  hint = verdict.missing[0];
+  byId('status').textContent = hint ? 'Ligue ' + hint.join(' a ') + '.' : 'Você já encontrou todas as ligações.';
+  draw();
+};
+byId('move').onclick = () => {
+  moving = !moving;
+  byId('move').setAttribute('aria-pressed', moving);
+  byId('status').textContent = moving ? 'Arraste para mover o céu.' : 'Caneta pronta.';
+};
+byId('center').onclick = () => { center = [84, -1]; draw(); };
+function refreshSaved() {
+  const select = byId('creations');
+  select.length = 1;
+  creations.forEach((item, i) => select.add(new Option(item.name, i)));
+  byId('saved').hidden = mode !== 'free' || !creations.length;
+}
+byId('save').onsubmit = event => {
+  event.preventDefault();
+  const name = byId('name').value.trim();
+  if (!strokes.length || !name) {
+    byId('status').textContent = 'Faça um desenho e dê um nome à criação.';
+    return;
+  }
+  const next = [...creations, { name, strokes: structuredClone(strokes) }];
+  try { localStorage.setItem(storageKey, JSON.stringify(next)); }
+  catch { byId('status').textContent = 'O navegador não conseguiu guardar o desenho.'; return; }
+  creations = next;
+  refreshSaved();
+  byId('creations').value = String(creations.length - 1);
+  byId('status').textContent = name + ' foi salvo.';
+};
+byId('creations').onchange = event => {
+  if (event.target.value === '') return;
+  const item = creations[Number(event.target.value)];
+  strokes = structuredClone(item.strokes);
+  byId('name').value = item.name;
+  const [firstPoint] = strokes[0];
+  center = [...firstPoint];
+  byId('status').textContent = item.name + ' aberto.';
+  draw();
+};
+new ResizeObserver(resize).observe(canvas);
+refreshSaved();
+setMode('practice');
+</script>
+</body>
+</html>
