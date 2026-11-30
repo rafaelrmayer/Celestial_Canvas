@@ -54,6 +54,19 @@
       for (const value of [name, constellation, magnitude.toFixed(1), bearing]) {
         row.insertCell().textContent = value;
       }
+      const action = row.insertCell();
+      if (position) {
+        const guide = document.createElement('button');
+        guide.type = 'button';
+        guide.textContent = 'Encontrar';
+        guide.setAttribute('aria-label', 'Encontrar ' + name);
+        guide.onclick = () => {
+          root.dispatchEvent(new CustomEvent('celestial-reference-star', {detail:{name,bearing}}));
+          get('star-reference').scrollIntoView({block:'center'});
+          get('mark-star').focus({preventScroll:true});
+        };
+        action.appendChild(guide);
+      }
       fragment.appendChild(row);
       count++;
     }
