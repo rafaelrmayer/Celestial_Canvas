@@ -15,12 +15,15 @@ button{cursor:pointer;min-height:44px}button[aria-pressed=true],button.primary{b
 button:focus-visible,input:focus-visible,select:focus-visible,canvas:focus-visible{outline:2px solid #b7cbff;outline-offset:3px}
 canvas{display:block;width:100%;height:clamp(330px,58vh,590px);border:1px solid #34476c;border-radius:16px;touch-action:none;background:radial-gradient(ellipse at 55% 70%,#202446,#10192f 50%,#090f20)}
 #status{min-height:1.5em;margin:10px 0}input{max-width:100%}[hidden]{display:none!important}
+#camera-view{display:block;width:min(200px,100%);border-radius:12px;transform:scaleX(-1)}
 </style>
 </head>
 <body>
 <main>
 <header><h1>Celestial Canvas</h1><small>Céu simulado</small></header>
 <nav aria-label="Modo de desenho"><button id="practice" aria-pressed="true">Traçar Órion</button><button id="free" aria-pressed="false">Desenho livre</button></nav>
+<div class="tools"><button id="camera" aria-pressed="false">Ligar câmera</button><small id="camera-status" role="status"></small></div>
+<video id="camera-view" playsinline muted hidden></video>
 <p id="instructions">Arraste de uma estrela a outra ou selecione duas estrelas pelo teclado.</p>
 <canvas id="sky" tabindex="0" aria-label="Mapa interativo de Órion" aria-describedby="instructions">Use um navegador com suporte a Canvas.</canvas>
 <p id="status" role="status"></p>
@@ -55,6 +58,7 @@ let mode = 'practice', edges = [], strokes = [], active, selected, hint;
 let keyboardIndex = -1, moving = false, revision = 0;
 let center = [84, -1], width, height, scale;
 let verdict = validateOrion(edges);
+let handCursor;
 const project = ([ra, dec]) => [width / 2 - (ra - center[0]) * scale, height / 2 - (dec - center[1]) * scale];
 const unproject = ([x, y]) => [center[0] + (width / 2 - x) / scale, center[1] + (height / 2 - y) / scale];
 const edgeKey = edge => [...edge].sort().join('|');
@@ -103,6 +107,12 @@ function draw() {
     ctx.fillStyle = '#e1ebff';
     ctx.textAlign = name === 'Alnitak' ? 'right' : 'left';
     ctx.fillText(name, x + (name === 'Alnitak' ? -7 : 7), y + (name === 'Alnilam' ? 16 : -7));
+  }
+  if (handCursor) {
+    ctx.beginPath();
+    ctx.arc(...handCursor, 7, 0, Math.PI * 2);
+    ctx.fillStyle = active?.id === -1 ? '#79ebca' : '#b7cbff';
+    ctx.fill();
   }
 }
 
@@ -175,17 +185,17 @@ function nearest([x,y]) {
   }
   return result;
 }
-canvas.addEventListener('pointerdown', event => {
+function penDown(event) {
   if (active || event.button !== 0) return;
   const pos = position(event);
   const start = nearest(pos);
   if (!moving && mode === 'practice' && !start) return;
-  canvas.setPointerCapture(event.pointerId);
+  if (event.pointerId !== -1) canvas.setPointerCapture(event.pointerId);
   active = { id: event.pointerId, pos, start, pan: moving };
   if (!moving) active.points = [mode === 'practice' ? catalog[start] : unproject(pos)];
   draw();
-});
-canvas.addEventListener('pointermove', event => {
+}
+function penMove(event) {
   if (active?.id !== event.pointerId) return;
   const pos = position(event);
   if (active.pan) {
@@ -197,8 +207,8 @@ canvas.addEventListener('pointermove', event => {
     active.points.push(unproject(pos));
   }
   draw();
-});
-canvas.addEventListener('pointerup', event => {
+}
+function penUp(event) {
   if (active?.id !== event.pointerId) return;
   const trace = active;
   active = undefined;
@@ -212,7 +222,10 @@ canvas.addEventListener('pointerup', event => {
     if (trace.points.length > 1) strokes.push(trace.points);
   }
   draw();
-});
+}
+canvas.addEventListener('pointerdown', penDown);
+canvas.addEventListener('pointermove', penMove);
+canvas.addEventListener('pointerup', penUp);
 function cancelPointer(event) {
   if (active?.id === event.pointerId) { active = undefined; draw(); }
 }
@@ -298,6 +311,124 @@ byId('creations').onchange = event => {
   byId('status').textContent = item.name + ' aberto.';
   draw();
 };
+
+const handModelUrl = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240';
+const video = byId('camera-view');
+const cameraButton = byId('camera');
+const cameraStatus = byId('camera-status');
+let cameraSession;
+let modelScript;
+
+function loadHandModel() {
+  if (window.Hands) return Promise.resolve();
+  modelScript ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = handModelUrl + '/hands.js';
+    script.crossOrigin = 'anonymous';
+    script.onload = resolve;
+    script.onerror = () => { script.remove(); reject(new Error('Falha ao carregar o detector.')); };
+    document.head.appendChild(script);
+  }).catch(error => { modelScript = undefined; throw error; });
+  return modelScript;
+}
+
+function stopCamera(message = '') {
+  const session = cameraSession;
+  cameraSession = undefined;
+  if (session) {
+    cancelAnimationFrame(session.frame);
+    session.stream?.getTracks().forEach(track => track.stop());
+    if (!session.processing) session.detector?.close();
+  }
+  video.srcObject = null;
+  video.hidden = true;
+  if (active?.id === -1) cancelPointer({pointerId:-1});
+  handCursor = undefined;
+  cameraButton.textContent = 'Ligar câmera';
+  cameraButton.setAttribute('aria-pressed', 'false');
+  cameraStatus.textContent = message;
+  draw();
+}
+
+function trackHand(session, marks) {
+  if (cameraSession !== session) return;
+  if (!marks || !width || !height) {
+    if (++session.missed < 5) return;
+    if (active?.id === -1 && mode === 'free' && !active.pan && active.points.length > 1) {
+      strokes.push(active.points);
+    }
+    cancelPointer({pointerId:-1});
+    session.pinched = false;
+    handCursor = undefined;
+    cameraStatus.textContent = 'Mostre a mão inteira à câmera.';
+    draw();
+    return;
+  }
+  session.missed = 0;
+  const target = [(1 - marks[8].x) * width, marks[8].y * height];
+  handCursor = target.map((point, i) => {
+    const bounded = Math.max(0, Math.min(i ? height : width, point));
+    return handCursor ? handCursor[i] * .45 + bounded * .55 : bounded;
+  });
+  const distance = (a, b) => Math.hypot((marks[a].x - marks[b].x) * video.videoWidth,
+    (marks[a].y - marks[b].y) * video.videoHeight);
+  const ratio = distance(4, 8) / Math.max(1, distance(0, 9));
+  const pinched = ratio < (session.pinched ? .42 : .27);
+  const rect = canvas.getBoundingClientRect();
+  const point = { pointerId:-1, button:0, clientX:rect.left + handCursor[0], clientY:rect.top + handCursor[1] };
+  if (pinched && !session.pinched) penDown(point);
+  else if (pinched) penMove(point);
+  else if (session.pinched) penUp(point);
+  session.pinched = pinched;
+  cameraStatus.textContent = pinched ? 'Pinça reconhecida.' : 'Junte o polegar e o indicador para traçar.';
+  draw();
+}
+
+cameraButton.onclick = async () => {
+  if (cameraSession) { stopCamera(); return; }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    cameraStatus.textContent = 'Abra o app em um navegador com acesso à câmera.';
+    return;
+  }
+  const session = {pinched:false, missed:0};
+  cameraSession = session;
+  cameraButton.textContent = 'Desligar câmera';
+  cameraButton.setAttribute('aria-pressed', 'true');
+  cameraStatus.textContent = 'Aguardando permissão da câmera…';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio:false, video:{facingMode:'user', width:{ideal:640}, height:{ideal:480}}
+    });
+    if (cameraSession !== session) { stream.getTracks().forEach(track => track.stop()); return; }
+    session.stream = stream;
+    video.srcObject = stream;
+    video.hidden = false;
+    await video.play();
+    if (cameraSession !== session) return;
+    cameraStatus.textContent = 'Carregando o detector da mão…';
+    await loadHandModel();
+    if (cameraSession !== session) return;
+    const detector = session.detector = new window.Hands({locateFile:file => handModelUrl + '/' + file});
+    detector.setOptions({maxNumHands:1, modelComplexity:0, minDetectionConfidence:.55, minTrackingConfidence:.55});
+    detector.onResults(result => trackHand(session, result.multiHandLandmarks?.[0]));
+    async function frame() {
+      if (cameraSession !== session) return;
+      session.processing = true;
+      try { await detector.send({image:video}); }
+      catch { if (cameraSession === session) stopCamera('O detector não iniciou. Reative a câmera para tentar novamente.'); }
+      finally { session.processing = false; }
+      if (cameraSession === session) session.frame = requestAnimationFrame(frame);
+      else detector.close();
+    }
+    session.frame = requestAnimationFrame(frame);
+  } catch (error) {
+    if (cameraSession === session) stopCamera(error.name === 'NotAllowedError'
+      ? 'Permita o acesso à câmera nas configurações do navegador.'
+      : 'A câmera ou o detector não pôde iniciar. Tente novamente.');
+  }
+};
+window.addEventListener('pagehide', () => { if (cameraSession) stopCamera(); });
+
 new ResizeObserver(resize).observe(canvas);
 refreshSaved();
 setMode('practice');
