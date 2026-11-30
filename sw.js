@@ -1,4 +1,4 @@
-const shellCache = 'celestial-shell-v3';
+const shellCache = 'celestial-shell-v4';
 const detectorCache = 'celestial-hands-0.4.1675469240';
 const modelUrl = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
 const scope = new URL(self.registration.scope);
