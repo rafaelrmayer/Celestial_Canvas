@@ -1,5 +1,7 @@
 # Celestial Canvas
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Frafaelrmayer%2FCelestial_Canvas)
+
 Protótipo web para traçar Órion e desenhar criações próprias sobre um mapa celeste simulado.
 
 Com Node.js 22 ou superior, execute `node server.js` e abra [localhost:3000](http://localhost:3000) no navegador. Abra `index.html` diretamente para usar o mapa e a validação local sem iniciar o servidor.
