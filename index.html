@@ -38,6 +38,10 @@ canvas{display:block;width:100%;height:clamp(330px,58vh,590px);border:1px solid 
   <label for="name">Nome da criação</label><input id="name" maxlength="60" required>
   <button class="primary">Salvar</button>
 </form>
+<form id="photo" hidden>
+  <label for="photo-name">Nome da constelação</label><input id="photo-name" maxlength="60" required>
+  <button class="primary" id="photo-button">Baixar foto</button>
+</form>
 <div class="tools" id="saved" hidden><label for="creations">Minhas criações</label><select id="creations"><option value="">Escolha uma criação</option></select></div>
 </main>
 <script src="validation.js"></script>
@@ -100,22 +104,22 @@ function projectCamera(point, anchored) {
   return z < -.08 ? [width / 2 + x * focal / -z, height / 2 - y * focal / -z] : null;
 }
 
-function drawCameraStroke(stroke, color) {
+function drawCameraStroke(stroke, color, target = ctx) {
   let connected = false;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 3;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
+  target.strokeStyle = color;
+  target.lineWidth = 3;
+  target.lineCap = 'round';
+  target.lineJoin = 'round';
+  target.beginPath();
   for (const point of stroke.points) {
     const projected = projectCamera(point, stroke.anchored);
     if (projected) {
-      if (connected) ctx.lineTo(...projected);
-      else ctx.moveTo(...projected);
+      if (connected) target.lineTo(...projected);
+      else target.moveTo(...projected);
     }
     connected = Boolean(projected);
   }
-  ctx.stroke();
+  target.stroke();
 }
 
 function finishFreeStroke(trace) {
@@ -326,6 +330,7 @@ function setMode(next) {
   byId('practice').setAttribute('aria-pressed', practice);
   byId('free').setAttribute('aria-pressed', !practice);
   byId('save').hidden = practice || !video.hidden;
+  byId('photo').hidden = practice || video.hidden;
   byId('move').hidden = byId('center').hidden = !video.hidden;
   byId('hint').hidden = !practice;
   byId('saved').hidden = practice || !video.hidden || !creations.length;
@@ -538,6 +543,62 @@ cameraButton.onclick = async () => {
         : 'A câmera ou o detector não pôde iniciar. Tente novamente.');
   }
 };
+byId('photo').onsubmit = event => {
+  event.preventDefault();
+  const name = byId('photo-name').value.trim();
+  if (!name || !cameraStrokes.length || video.hidden || video.readyState < 2) {
+    byId('status').textContent = 'Com a câmera ligada, termine um desenho e dê um nome à constelação.';
+    return;
+  }
+
+  const output = document.createElement('canvas');
+  const density = Math.max(1, Math.min(3, 1800 / Math.max(width, height)));
+  output.width = Math.round(width * density);
+  output.height = Math.round(height * density);
+  const photo = output.getContext('2d');
+  if (!photo) {
+    byId('status').textContent = 'O navegador não conseguiu preparar a foto.';
+    return;
+  }
+  photo.scale(output.width / width, output.height / height);
+  const cover = Math.max(width / video.videoWidth, height / video.videoHeight);
+  const videoWidth = video.videoWidth * cover;
+  const videoHeight = video.videoHeight * cover;
+  photo.drawImage(video, (width - videoWidth) / 2, (height - videoHeight) / 2, videoWidth, videoHeight);
+  cameraStrokes.forEach(stroke => drawCameraStroke(stroke, '#c4aaff', photo));
+
+  const margin = Math.min(18, width / 12);
+  const caption = photo.createLinearGradient(0, height - 66, 0, height);
+  caption.addColorStop(0, 'rgba(0,0,0,0)');
+  caption.addColorStop(1, 'rgba(0,0,0,.9)');
+  photo.fillStyle = caption;
+  photo.fillRect(0, height - 66, width, 66);
+  photo.fillStyle = '#fff';
+  photo.font = '600 20px system-ui';
+  photo.textBaseline = 'bottom';
+  photo.fillText(name, margin, height - margin, width - 2 * margin);
+
+  const button = byId('photo-button');
+  button.disabled = true;
+  output.toBlob(blob => {
+    button.disabled = false;
+    if (!blob) {
+      byId('status').textContent = 'O navegador não conseguiu preparar a foto.';
+      return;
+    }
+    const download = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    download.href = url;
+    download.download = name.replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') + '.png';
+    if (download.download === '.png') download.download = 'constelacao.png';
+    document.body.appendChild(download);
+    download.click();
+    download.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    byId('status').textContent = 'Download da foto iniciado.';
+  }, 'image/png');
+};
+
 window.addEventListener('pagehide', () => { if (cameraSession) stopCamera(); });
 
 new ResizeObserver(resize).observe(canvas);
