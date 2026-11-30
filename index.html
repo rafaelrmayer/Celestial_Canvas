@@ -24,7 +24,7 @@ canvas{display:block;width:100%;height:clamp(330px,58vh,590px);border:1px solid 
 <main>
 <header><h1>Celestial Canvas</h1><small id="view-label">Céu simulado</small></header>
 <nav aria-label="Modo de desenho"><button id="practice" aria-pressed="true">Traçar Órion</button><button id="free" aria-pressed="false">Desenho livre</button></nav>
-<div class="tools"><button id="camera" aria-pressed="false">Ligar câmera do céu</button><small id="camera-status" role="status"></small><small id="anchor-status" role="status" hidden></small></div>
+<div class="tools"><button id="camera" aria-pressed="false">Ligar câmera do céu</button><small id="camera-status" role="status"></small><small id="anchor-status" role="status" hidden></small><small id="offline-status" role="status" hidden></small></div>
 <p id="instructions">Arraste de uma estrela a outra ou selecione duas estrelas pelo teclado.</p>
 <div class="sky-view" id="sky-view">
 <video id="camera-view" playsinline muted hidden></video>
@@ -213,7 +213,7 @@ async function judge() {
   const current = ++revision;
   verdict = validateOrion(edges);
   showVerdict();
-  if (!location.protocol.startsWith('http')) return;
+  if (!location.protocol.startsWith('http') || !navigator.onLine) return;
   try {
     const response = await fetch('/api/constellations/orion/validate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({edges})
@@ -389,6 +389,26 @@ byId('creations').onchange = event => {
   draw();
 };
 
+const offlineStatus = byId('offline-status');
+const offlineWorker = 'serviceWorker' in navigator && location.protocol !== 'file:'
+  ? navigator.serviceWorker.register('./sw.js').catch(() => null)
+  : Promise.resolve(null);
+
+async function waitForOfflineWorker() {
+  const registration = await offlineWorker;
+  if (!registration || navigator.serviceWorker.controller) return;
+  await new Promise(resolve => {
+    const finish = () => {
+      clearTimeout(timer);
+      navigator.serviceWorker.removeEventListener('controllerchange', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, 4000);
+    navigator.serviceWorker.addEventListener('controllerchange', finish, {once:true});
+    if (navigator.serviceWorker.controller) finish();
+  });
+}
+
 const handModelUrl = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240';
 const video = byId('camera-view');
 const cameraButton = byId('camera');
@@ -520,11 +540,23 @@ cameraButton.onclick = async () => {
     await video.play();
     if (cameraSession !== session) return;
     cameraStatus.textContent = 'Carregando o detector da mão…';
+    await waitForOfflineWorker();
+    if (cameraSession !== session) return;
     await loadHandModel();
     if (cameraSession !== session) return;
     const detector = session.detector = new window.Hands({locateFile:file => handModelUrl + '/' + file});
     detector.setOptions({maxNumHands:1, modelComplexity:0, minDetectionConfidence:.55, minTrackingConfidence:.55});
-    detector.onResults(result => trackHand(session, result.multiHandLandmarks?.[0]));
+    detector.onResults(result => {
+      if (cameraSession !== session) return;
+      if (!session.hasFrame) {
+        session.hasFrame = true;
+        if (navigator.serviceWorker?.controller) {
+          offlineStatus.hidden = false;
+          offlineStatus.textContent = 'Detector carregado. Confirme o modo offline em modo avião antes de sair.';
+        }
+      }
+      trackHand(session, result.multiHandLandmarks?.[0]);
+    });
     async function frame() {
       if (cameraSession !== session) return;
       session.processing = true;
