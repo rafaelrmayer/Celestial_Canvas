@@ -19,3 +19,11 @@ curl http://localhost:3000/api/constellations/orion/validate \
 ```
 
 A resposta contém as listas `correct`, `extra` e `missing`, além de `total`. A ordem das estrelas dentro de cada ligação é indiferente. A API ignora pares repetidos e retorna HTTP 400 para pares inválidos.
+
+## Catálogo e NASA
+
+O catálogo inclui estrelas de magnitude aparente até 3,5. Os dados vêm do [HYG v4.1, David Nash / Astronexus](https://github.com/astronexus/HYG-Database/tree/main/hyg/CURRENT), sob [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). O recorte exclui o Sol, converte ascensão reta de horas para graus e arredonda as coordenadas J2000.
+
+A localização é usada no próprio navegador para calcular azimute e altura aproximados. As coordenadas ficam salvas no navegador até o usuário limpá-las. A lista informa a posição em relação ao horizonte geométrico e independe de clima, iluminação e obstáculos.
+
+A seção NASA consulta a [NASA Image and Video Library](https://api.nasa.gov/) quando há internet. Para posições de planetas, a página oferece acesso ao [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/app.html).
