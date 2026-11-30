@@ -30,6 +30,14 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #34476c}
 <header><h1>Celestial Canvas</h1><small id="view-label">Céu simulado</small></header>
 <nav aria-label="Modo de desenho"><button id="practice" aria-pressed="true">Traçar Órion</button><button id="free" aria-pressed="false">Desenho livre</button></nav>
 <div class="tools"><button id="camera" aria-pressed="false">Ligar câmera do céu</button><small id="camera-status" role="status"></small><small id="anchor-status" role="status" hidden></small><small id="offline-status" role="status" hidden></small></div>
+<section id="star-reference" hidden aria-label="Encontre sua estrela">
+  <p id="star-bearing"></p>
+  <div class="tools">
+    <button id="mark-star" aria-pressed="false">Marcar na câmera</button>
+    <button id="clear-star">Remover referência</button>
+  </div>
+  <p id="star-status" role="status"></p>
+</section>
 <p id="instructions">Arraste de uma estrela a outra ou selecione duas estrelas pelo teclado.</p>
 <div class="sky-view" id="sky-view">
 <video id="camera-view" playsinline muted hidden></video>
@@ -62,7 +70,7 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #34476c}
   <p id="catalog-status" role="status"></p>
   <div class="scroll-table">
     <table aria-label="Estrelas do catálogo">
-      <thead><tr><th>Estrela</th><th>Constelação (IAU)</th><th>Magnitude</th><th>Azimute / altura</th></tr></thead>
+      <thead><tr><th>Estrela</th><th>Constelação (IAU)</th><th>Magnitude</th><th>Azimute / altura</th><th>Guia</th></tr></thead>
       <tbody id="catalog-rows"></tbody>
     </table>
   </div>
@@ -107,6 +115,63 @@ let verdict = validateOrion(edges);
 let handCursor;
 let cameraStrokes = [];
 let orientation;
+let referenceStar;
+let starRay;
+let markingStar = false;
+let starPointer;
+const starStatus = byId('star-status');
+
+function setStarMarking(value) {
+  markingStar = value;
+  starPointer = undefined;
+  const button = byId('mark-star');
+  button.setAttribute('aria-pressed', value);
+  button.textContent = value ? 'Cancelar marcação' : 'Marcar na câmera';
+}
+
+function selectReferenceStar(event) {
+  referenceStar = event.detail;
+  starRay = undefined;
+  setStarMarking(false);
+  byId('star-reference').hidden = false;
+  byId('star-bearing').textContent = referenceStar.name + ' · ' + referenceStar.bearing;
+  starStatus.textContent = video.hidden
+    ? 'Ligue a câmera do céu para marcar a estrela.'
+    : 'Use a direção e a altura para encontrar a estrela. Depois, toque em Marcar na câmera.';
+  draw();
+}
+
+window.addEventListener('celestial-reference-star', selectReferenceStar);
+
+byId('mark-star').onclick = () => {
+  if (markingStar) {
+    setStarMarking(false);
+    starStatus.textContent = 'Marcação cancelada.';
+    return;
+  }
+  if (video.hidden || video.readyState < 2) {
+    starStatus.textContent = 'Ligue a câmera do céu e aguarde a imagem.';
+    return;
+  }
+  if (!orientation) {
+    starStatus.textContent = 'Aguarde os sensores de movimento para marcar a referência.';
+    return;
+  }
+  if (active) {
+    starStatus.textContent = 'Termine o traço antes de marcar a estrela.';
+    return;
+  }
+  setMode('free');
+  setStarMarking(true);
+  starStatus.textContent = 'Toque no ponto da imagem onde você vê ' + referenceStar.name + '.';
+};
+
+byId('clear-star').onclick = () => {
+  referenceStar = starRay = undefined;
+  setStarMarking(false);
+  byId('star-reference').hidden = true;
+  draw();
+};
 const radians = Math.PI / 180;
 
 function rotate([x, y, z], axis, angle) {
@@ -218,7 +283,27 @@ function draw() {
     ctx.textAlign = name === 'Alnitak' ? 'right' : 'left';
     ctx.fillText(name, x + (name === 'Alnitak' ? -7 : 7), y + (name === 'Alnilam' ? 16 : -7));
   }
-  if (handCursor) {
+  if (!video.hidden && starRay) {
+    const point = projectCamera(starRay, true);
+    if (point && point[0] >= 0 && point[0] <= width && point[1] >= 0 && point[1] <= height) {
+      const [x, y] = point;
+      ctx.beginPath();
+      ctx.arc(x, y, 12, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffd587';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.font = '600 14px system-ui';
+      ctx.textAlign = 'left';
+      const labelWidth = ctx.measureText(referenceStar.name).width;
+      const labelX = Math.max(4, Math.min(x + 16, width - labelWidth - 10));
+      const labelY = Math.max(18, y - 10);
+      ctx.fillStyle = '#080d19';
+      ctx.fillRect(labelX - 4, labelY - 15, labelWidth + 8, 20);
+      ctx.fillStyle = '#ffd587';
+      ctx.fillText(referenceStar.name, labelX, labelY);
+    }
+  }
+  if (handCursor && !markingStar) {
     ctx.beginPath();
     ctx.arc(...handCursor, 7, 0, Math.PI * 2);
     ctx.fillStyle = active?.id === -1 ? '#79ebca' : '#b7cbff';
@@ -296,6 +381,12 @@ function nearest([x,y]) {
   return result;
 }
 function penDown(event) {
+  if (markingStar) {
+    if (event.pointerId !== -1 && event.button === 0) {
+      starPointer = {id:event.pointerId, start:position(event)};
+    }
+    return;
+  }
   if (active || event.button !== 0) return;
   const pos = position(event);
   const start = nearest(pos);
@@ -322,6 +413,18 @@ function penMove(event) {
   draw();
 }
 function penUp(event) {
+  if (markingStar) {
+    if (starPointer?.id !== event.pointerId) return;
+    const {start} = starPointer;
+    starPointer = undefined;
+    const [x,y] = position(event);
+    if (Math.hypot(x-start[0], y-start[1]) > 20 || x < 0 || y < 0 || x > width || y > height) return;
+    starRay = cameraPoint([x,y], true);
+    setStarMarking(false);
+    starStatus.textContent = referenceStar.name + ' marcada. Mova o aparelho e volte para conferir.';
+    draw();
+    return;
+  }
   if (active?.id !== event.pointerId) return;
   const trace = active;
   active = undefined;
@@ -340,6 +443,7 @@ canvas.addEventListener('pointerdown', penDown);
 canvas.addEventListener('pointermove', penMove);
 canvas.addEventListener('pointerup', penUp);
 function cancelPointer(event) {
+  if (starPointer?.id === event.pointerId) starPointer = undefined;
   if (active?.id === event.pointerId) { active = undefined; draw(); }
 }
 canvas.addEventListener('lostpointercapture', cancelPointer);
@@ -360,6 +464,10 @@ canvas.addEventListener('keydown', event => {
 
 function setMode(next) {
   mode = next;
+  if (markingStar) {
+    setStarMarking(false);
+    starStatus.textContent = 'Marcação cancelada.';
+  }
   active = selected = undefined;
   moving = false;
   byId('move').setAttribute('aria-pressed', 'false');
@@ -492,6 +600,9 @@ function stopCamera(message = '') {
   video.hidden = true;
   anchorStatus.hidden = true;
   cameraStrokes = [];
+  starRay = undefined;
+  setStarMarking(false);
+  if (referenceStar) starStatus.textContent = 'Ligue a câmera para marcar a estrela novamente.';
   orientation = undefined;
   skyView.classList.remove('camera-on');
   byId('view-label').textContent = 'Céu simulado';
@@ -575,6 +686,7 @@ cameraButton.onclick = async () => {
     skyView.classList.add('camera-on');
     byId('view-label').textContent = 'Câmera traseira';
     setMode('free');
+    if (referenceStar) starStatus.textContent = 'Encontre a estrela e toque em Marcar na câmera.';
     await video.play();
     if (cameraSession !== session) return;
     cameraStatus.textContent = 'Carregando o detector da mão…';
