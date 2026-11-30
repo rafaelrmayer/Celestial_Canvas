@@ -8,7 +8,7 @@ Com Node.js 22 ou superior, execute `node server.js` e abra [localhost:3000](htt
 - **Desenho livre** aceita toque ou mouse. As criações nomeadas ficam no navegador e guardam cada ponto em ascensão reta e declinação aproximadas, em graus.
 - **Mover céu** permite conferir se o desenho continua ancorado ao mapa.
 
-Esta versão usa um mapa simulado e um catálogo pequeno. Câmera, gesto de pinça e alinhamento com o céu real ainda estão pendentes.
+Esta versão usa um mapa simulado e um catálogo pequeno. Em um navegador com acesso à câmera, use **Ligar câmera** para desenhar com a mão. O detector roda no navegador e precisa de internet para carregar. O alinhamento com o céu real está pendente.
 
 ## API de validação
 
