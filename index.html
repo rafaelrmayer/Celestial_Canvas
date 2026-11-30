@@ -24,7 +24,7 @@ canvas{display:block;width:100%;height:clamp(330px,58vh,590px);border:1px solid 
 <main>
 <header><h1>Celestial Canvas</h1><small id="view-label">Céu simulado</small></header>
 <nav aria-label="Modo de desenho"><button id="practice" aria-pressed="true">Traçar Órion</button><button id="free" aria-pressed="false">Desenho livre</button></nav>
-<div class="tools"><button id="camera" aria-pressed="false">Ligar câmera do céu</button><small id="camera-status" role="status"></small></div>
+<div class="tools"><button id="camera" aria-pressed="false">Ligar câmera do céu</button><small id="camera-status" role="status"></small><small id="anchor-status" role="status" hidden></small></div>
 <p id="instructions">Arraste de uma estrela a outra ou selecione duas estrelas pelo teclado.</p>
 <div class="sky-view" id="sky-view">
 <video id="camera-view" playsinline muted hidden></video>
@@ -63,6 +63,66 @@ let keyboardIndex = -1, moving = false, revision = 0;
 let center = [84, -1], width, height, scale;
 let verdict = validateOrion(edges);
 let handCursor;
+let cameraStrokes = [];
+let orientation;
+const radians = Math.PI / 180;
+
+function rotate([x, y, z], axis, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  if (axis === 'x') return [x, y*c - z*s, y*s + z*c];
+  if (axis === 'y') return [x*c + z*s, y, z*c - x*s];
+  return [x*c - y*s, x*s + y*c, z];
+}
+
+function cameraRay(point, pose, inverse = false) {
+  const screenAngle = (screen.orientation?.angle ?? window.orientation ?? 0) * radians;
+  const rotations = [['z', screenAngle], ['y', pose.gamma], ['x', pose.beta], ['z', pose.alpha]];
+  if (inverse) rotations.reverse();
+  return rotations.reduce((ray, [axis, angle]) => rotate(ray, axis, inverse ? -angle : angle), point);
+}
+
+function focalLength() {
+  const fit = Math.max(width / video.videoWidth, height / video.videoHeight);
+  return Math.max(video.videoWidth, video.videoHeight) * fit / (2 * Math.tan(30 * radians));
+}
+
+function cameraPoint([x, y], anchored) {
+  if (!anchored) return [x / width, y / height];
+  const focal = focalLength();
+  return cameraRay([(x - width / 2) / focal, (height / 2 - y) / focal, -1], orientation);
+}
+
+function projectCamera(point, anchored) {
+  if (!anchored) return [point[0] * width, point[1] * height];
+  if (!orientation) return null;
+  const [x, y, z] = cameraRay(point, orientation, true);
+  const focal = focalLength();
+  return z < -.08 ? [width / 2 + x * focal / -z, height / 2 - y * focal / -z] : null;
+}
+
+function drawCameraStroke(stroke, color) {
+  let connected = false;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (const point of stroke.points) {
+    const projected = projectCamera(point, stroke.anchored);
+    if (projected) {
+      if (connected) ctx.lineTo(...projected);
+      else ctx.moveTo(...projected);
+    }
+    connected = Boolean(projected);
+  }
+  ctx.stroke();
+}
+
+function finishFreeStroke(trace) {
+  if (trace.points.length < 2) return;
+  if (trace.camera) cameraStrokes.push({points:trace.points, anchored:trace.anchored});
+  else strokes.push(trace.points);
+}
 const project = ([ra, dec]) => [width / 2 - (ra - center[0]) * scale, height / 2 - (dec - center[1]) * scale];
 const unproject = ([x, y]) => [center[0] + (width / 2 - x) / scale, center[1] + (height / 2 - y) / scale];
 const edgeKey = edge => [...edge].sort().join('|');
@@ -92,8 +152,12 @@ function draw() {
       line(hint.map(name => catalog[name]), '#b7cbff');
       ctx.setLineDash([]);
     }
-  } else strokes.forEach(stroke => line(stroke, '#c4aaff', 3));
-  if (active?.points) line(active.points, '#dce5ff');
+  } else if (video.hidden) strokes.forEach(stroke => line(stroke, '#c4aaff', 3));
+  else cameraStrokes.forEach(stroke => drawCameraStroke(stroke, '#c4aaff'));
+  if (active?.points) {
+    if (active.camera) drawCameraStroke(active, '#dce5ff');
+    else line(active.points, '#dce5ff');
+  }
   for (const name of (video.hidden || mode === 'practice' ? stars : [])) {
     const [x,y] = project(catalog[name]);
     ctx.beginPath();
@@ -196,7 +260,10 @@ function penDown(event) {
   if (!moving && mode === 'practice' && !start) return;
   if (event.pointerId !== -1) canvas.setPointerCapture(event.pointerId);
   active = { id: event.pointerId, pos, start, pan: moving };
-  if (!moving) active.points = [mode === 'practice' ? catalog[start] : unproject(pos)];
+  active.camera = mode === 'free' && !video.hidden;
+  active.anchored = active.camera && !!orientation && !!video.videoWidth;
+  if (!moving) active.points = [mode === 'practice' ? catalog[start]
+    : active.camera ? cameraPoint(pos, active.anchored) : unproject(pos)];
   draw();
 }
 function penMove(event) {
@@ -208,7 +275,7 @@ function penMove(event) {
   } else if (mode === 'practice') {
     active.points[1] = unproject(pos);
   } else if (active.points.length < 5000) {
-    active.points.push(unproject(pos));
+    active.points.push(active.camera ? cameraPoint(pos, active.anchored) : unproject(pos));
   }
   draw();
 }
@@ -223,7 +290,7 @@ function penUp(event) {
       connect(trace.start, end);
     } else if (end) choose(end);
   } else if (!trace.pan && mode === 'free') {
-    if (trace.points.length > 1) strokes.push(trace.points);
+    finishFreeStroke(trace);
   }
   draw();
 }
@@ -258,9 +325,10 @@ function setMode(next) {
   const practice = mode === 'practice';
   byId('practice').setAttribute('aria-pressed', practice);
   byId('free').setAttribute('aria-pressed', !practice);
-  byId('save').hidden = practice;
+  byId('save').hidden = practice || !video.hidden;
+  byId('move').hidden = byId('center').hidden = !video.hidden;
   byId('hint').hidden = !practice;
-  byId('saved').hidden = practice || !creations.length;
+  byId('saved').hidden = practice || !video.hidden || !creations.length;
   byId('instructions').textContent = practice
     ? 'Arraste entre estrelas. Pelo teclado, use as setas e Enter.'
     : 'Arraste para desenhar e solte para levantar a caneta.';
@@ -271,7 +339,7 @@ byId('practice').onclick = () => setMode('practice');
 byId('free').onclick = () => setMode('free');
 byId('undo').onclick = () => {
   if (mode === 'practice') { edges.pop(); hint = undefined; judge(); }
-  else { strokes.pop(); draw(); }
+  else { (video.hidden ? strokes : cameraStrokes).pop(); draw(); }
 };
 byId('hint').onclick = () => {
   hint = verdict.missing[0];
@@ -321,6 +389,17 @@ const video = byId('camera-view');
 const cameraButton = byId('camera');
 const skyView = byId('sky-view');
 const cameraStatus = byId('camera-status');
+const anchorStatus = byId('anchor-status');
+
+function readOrientation(event) {
+  if (!cameraSession || ![event.alpha, event.beta, event.gamma].every(Number.isFinite)) return;
+  orientation = {alpha:event.alpha*radians, beta:event.beta*radians, gamma:event.gamma*radians};
+  if (anchorStatus.textContent !== 'Traços seguem a direção do aparelho nesta sessão.') {
+    anchorStatus.textContent = 'Traços seguem a direção do aparelho nesta sessão.';
+  }
+  if (!video.hidden) draw();
+}
+window.addEventListener('deviceorientation', readOrientation);
 let cameraSession;
 let modelScript;
 
@@ -342,11 +421,15 @@ function stopCamera(message = '') {
   cameraSession = undefined;
   if (session) {
     cancelAnimationFrame(session.frame);
+    clearTimeout(session.sensorTimer);
     session.stream?.getTracks().forEach(track => track.stop());
     if (!session.processing) session.detector?.close();
   }
   video.srcObject = null;
   video.hidden = true;
+  anchorStatus.hidden = true;
+  cameraStrokes = [];
+  orientation = undefined;
   skyView.classList.remove('camera-on');
   byId('view-label').textContent = 'Céu simulado';
   if (active?.id === -1) cancelPointer({pointerId:-1});
@@ -354,7 +437,7 @@ function stopCamera(message = '') {
   cameraButton.textContent = 'Ligar câmera do céu';
   cameraButton.setAttribute('aria-pressed', 'false');
   cameraStatus.textContent = message;
-  draw();
+  setMode(mode);
 }
 
 function trackHand(session, marks) {
@@ -362,7 +445,7 @@ function trackHand(session, marks) {
   if (!marks || !width || !height) {
     if (++session.missed < 5) return;
     if (active?.id === -1 && mode === 'free' && !active.pan && active.points.length > 1) {
-      strokes.push(active.points);
+      finishFreeStroke(active);
     }
     cancelPointer({pointerId:-1});
     session.pinched = false;
@@ -404,6 +487,17 @@ cameraButton.onclick = async () => {
   }
   const session = {pinched:false, missed:0};
   cameraSession = session;
+  anchorStatus.hidden = false;
+  anchorStatus.textContent = 'Aguardando sensores de movimento…';
+  const sensors = window.DeviceOrientationEvent;
+  if (typeof sensors?.requestPermission === 'function') {
+    sensors.requestPermission().catch(() => {});
+  }
+  session.sensorTimer = setTimeout(() => {
+    if (cameraSession === session && !orientation) {
+      anchorStatus.textContent = 'Sensores indisponíveis. O desenho fica na tela.';
+    }
+  }, 2500);
   cameraButton.textContent = 'Desligar câmera';
   cameraButton.setAttribute('aria-pressed', 'true');
   cameraStatus.textContent = 'Aguardando permissão da câmera…';
@@ -416,7 +510,7 @@ cameraButton.onclick = async () => {
     video.srcObject = stream;
     video.hidden = false;
     skyView.classList.add('camera-on');
-    byId('view-label').textContent = 'Câmera traseira · sem alinhamento estelar';
+    byId('view-label').textContent = 'Câmera traseira';
     setMode('free');
     await video.play();
     if (cameraSession !== session) return;
