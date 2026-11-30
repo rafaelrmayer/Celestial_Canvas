@@ -5,7 +5,8 @@ const { validate } = require('./validation');
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/index.html', ['index.html', 'text/html']],
-  ['/validation.js', ['validation.js', 'text/javascript']]
+  ['/validation.js', ['validation.js', 'text/javascript']],
+  ['/sw.js', ['sw.js', 'text/javascript']]
 ]);
 
 http.createServer(async (request, response) => {
