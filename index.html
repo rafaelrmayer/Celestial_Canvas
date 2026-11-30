@@ -15,17 +15,21 @@ button{cursor:pointer;min-height:44px}button[aria-pressed=true],button.primary{b
 button:focus-visible,input:focus-visible,select:focus-visible,canvas:focus-visible{outline:2px solid #b7cbff;outline-offset:3px}
 canvas{display:block;width:100%;height:clamp(330px,58vh,590px);border:1px solid #34476c;border-radius:16px;touch-action:none;background:radial-gradient(ellipse at 55% 70%,#202446,#10192f 50%,#090f20)}
 #status{min-height:1.5em;margin:10px 0}input{max-width:100%}[hidden]{display:none!important}
-#camera-view{display:block;width:min(200px,100%);border-radius:12px;transform:scaleX(-1)}
+.sky-view{position:relative;border-radius:16px;overflow:hidden}
+#camera-view{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.sky-view.camera-on canvas{position:relative;background:transparent}
 </style>
 </head>
 <body>
 <main>
-<header><h1>Celestial Canvas</h1><small>Céu simulado</small></header>
+<header><h1>Celestial Canvas</h1><small id="view-label">Céu simulado</small></header>
 <nav aria-label="Modo de desenho"><button id="practice" aria-pressed="true">Traçar Órion</button><button id="free" aria-pressed="false">Desenho livre</button></nav>
-<div class="tools"><button id="camera" aria-pressed="false">Ligar câmera</button><small id="camera-status" role="status"></small></div>
-<video id="camera-view" playsinline muted hidden></video>
+<div class="tools"><button id="camera" aria-pressed="false">Ligar câmera do céu</button><small id="camera-status" role="status"></small></div>
 <p id="instructions">Arraste de uma estrela a outra ou selecione duas estrelas pelo teclado.</p>
+<div class="sky-view" id="sky-view">
+<video id="camera-view" playsinline muted hidden></video>
 <canvas id="sky" tabindex="0" aria-label="Mapa interativo de Órion" aria-describedby="instructions">Use um navegador com suporte a Canvas.</canvas>
+</div>
 <p id="status" role="status"></p>
 <div class="tools">
   <button id="undo">Desfazer</button><button id="hint">Dica</button><button id="move" aria-pressed="false">Mover céu</button><button id="center">Centralizar</button>
@@ -75,7 +79,7 @@ function line(points, color, weight = 2) {
 
 function draw() {
   ctx.clearRect(0, 0, width, height);
-  background.forEach(([ra, dec, opacity]) => {
+  if (video.hidden) background.forEach(([ra, dec, opacity]) => {
     const [x,y] = project([ra, dec]);
     ctx.fillStyle = 'rgba(210,225,255,' + opacity + ')';
     ctx.fillRect(x, y, opacity * 2, opacity * 2);
@@ -90,7 +94,7 @@ function draw() {
     }
   } else strokes.forEach(stroke => line(stroke, '#c4aaff', 3));
   if (active?.points) line(active.points, '#dce5ff');
-  for (const name of stars) {
+  for (const name of (video.hidden || mode === 'practice' ? stars : [])) {
     const [x,y] = project(catalog[name]);
     ctx.beginPath();
     ctx.arc(x, y, 4, 0, Math.PI * 2);
@@ -315,6 +319,7 @@ byId('creations').onchange = event => {
 const handModelUrl = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240';
 const video = byId('camera-view');
 const cameraButton = byId('camera');
+const skyView = byId('sky-view');
 const cameraStatus = byId('camera-status');
 let cameraSession;
 let modelScript;
@@ -342,9 +347,11 @@ function stopCamera(message = '') {
   }
   video.srcObject = null;
   video.hidden = true;
+  skyView.classList.remove('camera-on');
+  byId('view-label').textContent = 'Céu simulado';
   if (active?.id === -1) cancelPointer({pointerId:-1});
   handCursor = undefined;
-  cameraButton.textContent = 'Ligar câmera';
+  cameraButton.textContent = 'Ligar câmera do céu';
   cameraButton.setAttribute('aria-pressed', 'false');
   cameraStatus.textContent = message;
   draw();
@@ -360,12 +367,17 @@ function trackHand(session, marks) {
     cancelPointer({pointerId:-1});
     session.pinched = false;
     handCursor = undefined;
-    cameraStatus.textContent = 'Mostre a mão inteira à câmera.';
+    cameraStatus.textContent = 'Aponte para o céu e coloque a mão no enquadramento.';
     draw();
     return;
   }
+  if (!video.videoWidth || !video.videoHeight) return;
   session.missed = 0;
-  const target = [(1 - marks[8].x) * width, marks[8].y * height];
+  const fit = Math.max(width / video.videoWidth, height / video.videoHeight);
+  const target = [
+    width / 2 + (marks[8].x - .5) * video.videoWidth * fit,
+    height / 2 + (marks[8].y - .5) * video.videoHeight * fit
+  ];
   handCursor = target.map((point, i) => {
     const bounded = Math.max(0, Math.min(i ? height : width, point));
     return handCursor ? handCursor[i] * .45 + bounded * .55 : bounded;
@@ -397,12 +409,15 @@ cameraButton.onclick = async () => {
   cameraStatus.textContent = 'Aguardando permissão da câmera…';
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio:false, video:{facingMode:'user', width:{ideal:640}, height:{ideal:480}}
+      audio:false, video:{facingMode:{exact:'environment'}, width:{ideal:640}, height:{ideal:480}}
     });
     if (cameraSession !== session) { stream.getTracks().forEach(track => track.stop()); return; }
     session.stream = stream;
     video.srcObject = stream;
     video.hidden = false;
+    skyView.classList.add('camera-on');
+    byId('view-label').textContent = 'Câmera traseira · sem alinhamento estelar';
+    setMode('free');
     await video.play();
     if (cameraSession !== session) return;
     cameraStatus.textContent = 'Carregando o detector da mão…';
@@ -424,7 +439,9 @@ cameraButton.onclick = async () => {
   } catch (error) {
     if (cameraSession === session) stopCamera(error.name === 'NotAllowedError'
       ? 'Permita o acesso à câmera nas configurações do navegador.'
-      : 'A câmera ou o detector não pôde iniciar. Tente novamente.');
+      : ['NotFoundError', 'OverconstrainedError'].includes(error.name)
+        ? 'O navegador não encontrou uma câmera traseira.'
+        : 'A câmera ou o detector não pôde iniciar. Tente novamente.');
   }
 };
 window.addEventListener('pagehide', () => { if (cameraSession) stopCamera(); });
