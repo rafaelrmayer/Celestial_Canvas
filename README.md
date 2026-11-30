@@ -1,0 +1,21 @@
+# Celestial Canvas
+
+Protótipo web para traçar Órion e desenhar criações próprias sobre um mapa celeste simulado.
+
+Com Node.js 22 ou superior, execute `node server.js` e abra [localhost:3000](http://localhost:3000) no navegador. Abra `index.html` diretamente para usar o mapa e a validação local sem iniciar o servidor.
+
+- **Traçar Órion** verifica cada ligação contra o contorno de referência do aplicativo. Use a dica para revelar uma ligação que falta.
+- **Desenho livre** aceita toque ou mouse. As criações nomeadas ficam no navegador e guardam cada ponto em ascensão reta e declinação aproximadas, em graus.
+- **Mover céu** permite conferir se o desenho continua ancorado ao mapa.
+
+Esta versão usa um mapa simulado e um catálogo pequeno. Câmera, gesto de pinça e alinhamento com o céu real ainda estão pendentes.
+
+## API de validação
+
+```bash
+curl http://localhost:3000/api/constellations/orion/validate \
+  -H 'Content-Type: application/json' \
+  -d '{"edges":[["Mintaka","Alnilam"],["Saiph","Bellatrix"]]}'
+```
+
+A resposta contém as listas `correct`, `extra` e `missing`, além de `total`. A ordem das estrelas dentro de cada ligação é indiferente. A API ignora pares repetidos e retorna HTTP 400 para pares inválidos.
