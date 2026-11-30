@@ -18,6 +18,11 @@ canvas{display:block;width:100%;height:clamp(330px,58vh,590px);border:1px solid 
 .sky-view{position:relative;border-radius:16px;overflow:hidden}
 #camera-view{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 .sky-view.camera-on canvas{position:relative;background:transparent}
+details{margin-top:16px;padding:12px;border:1px solid #34476c;border-radius:12px}
+summary{cursor:pointer;font-weight:600;padding:6px}a{color:#b7cbff}
+.scroll-table{overflow:auto;max-height:320px}table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:8px;border-bottom:1px solid #34476c}
+#catalog-coordinates input{width:110px}
 </style>
 </head>
 <body>
@@ -43,8 +48,41 @@ canvas{display:block;width:100%;height:clamp(330px,58vh,590px);border:1px solid 
   <button class="primary" id="photo-button">Baixar foto</button>
 </form>
 <div class="tools" id="saved" hidden><label for="creations">Minhas criações</label><select id="creations"><option value="">Escolha uma criação</option></select></div>
+<details id="guide">
+  <summary>Catálogo de estrelas offline</summary>
+  <form id="catalog-coordinates">
+    <label>Latitude <input id="catalog-lat" type="number" min="-90" max="90" step="any" required></label>
+    <label>Longitude <input id="catalog-lon" type="number" min="-180" max="180" step="any" required></label>
+    <button>Calcular céu agora</button>
+    <button id="catalog-gps" type="button">Usar localização</button>
+    <button id="catalog-clear" type="button">Limpar localização</button>
+  </form>
+  <label for="catalog-filter">Filtrar estrelas</label>
+  <input id="catalog-filter" type="search" placeholder="Nome ou constelação">
+  <p id="catalog-status" role="status"></p>
+  <div class="scroll-table">
+    <table aria-label="Estrelas do catálogo">
+      <thead><tr><th>Estrela</th><th>Constelação (IAU)</th><th>Magnitude</th><th>Azimute / altura</th></tr></thead>
+      <tbody id="catalog-rows"></tbody>
+    </table>
+  </div>
+  <small>Posições aproximadas. Fonte dos dados <a href="https://github.com/astronexus/HYG-Database">HYG v4.1</a>.</small>
+</details>
+<details>
+  <summary>Explorar com a NASA</summary>
+  <form id="nasa-search">
+    <label for="nasa-target">Buscar imagens</label>
+    <select id="nasa-target"><option value="Moon">Lua</option><option value="Venus">Vênus</option><option value="Mars">Marte</option><option value="Jupiter">Júpiter</option><option value="Saturn">Saturno</option></select>
+    <button id="nasa-button">Buscar na NASA</button>
+  </form>
+  <p id="nasa-status" role="status"></p>
+  <ul id="nasa-results"></ul>
+  <p><a href="https://ssd.jpl.nasa.gov/horizons/app.html" target="_blank" rel="noopener noreferrer">Consultar posições planetárias no JPL Horizons</a></p>
+</details>
 </main>
 <script src="validation.js"></script>
+<script src="catalog.js" defer></script>
+<script src="sky-guide.js" defer></script>
 <script>
 const byId = id => document.getElementById(id);
 const canvas = byId('sky');
