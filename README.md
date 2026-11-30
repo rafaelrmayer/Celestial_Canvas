@@ -27,3 +27,7 @@ O catálogo inclui estrelas de magnitude aparente até 3,5. Os dados vêm do [HY
 A localização é usada no próprio navegador para calcular azimute e altura aproximados. As coordenadas ficam salvas no navegador até o usuário limpá-las. A lista informa a posição em relação ao horizonte geométrico e independe de clima, iluminação e obstáculos.
 
 A seção NASA consulta a [NASA Image and Video Library](https://api.nasa.gov/) quando há internet. Para posições de planetas, a página oferece acesso ao [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/app.html).
+
+### Encontre sua estrela
+
+Informe sua localização no catálogo e escolha **Encontrar** em uma estrela acima do horizonte. Ligue a câmera traseira, localize a estrela pela direção e altura, acione **Marcar na câmera** e toque na estrela na imagem. O marcador acompanha aproximadamente a direção em que foi colocado enquanto a câmera e os sensores estiverem ativos. A identificação é feita pelo usuário.
