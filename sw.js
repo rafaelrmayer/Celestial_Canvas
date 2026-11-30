@@ -1,14 +1,14 @@
-const shellCache = 'celestial-shell-v1';
+const shellCache = 'celestial-shell-v2';
 const detectorCache = 'celestial-hands-0.4.1675469240';
 const modelUrl = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
 const scope = new URL(self.registration.scope);
 const shell = new URL('index.html', scope).href;
-const validator = new URL('validation.js', scope).href;
+const scripts = ['validation.js', 'catalog.js', 'sky-guide.js'].map(file => new URL(file, scope).href);
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(shellCache);
-    await cache.addAll([new Request(shell, {cache:'reload'}), new Request(validator, {cache:'reload'})]);
+    await cache.addAll([shell, ...scripts].map(url => new Request(url, {cache:'reload'})));
     await self.skipWaiting();
   })());
 });
@@ -32,8 +32,8 @@ self.addEventListener('fetch', event => {
         return (await cache.match(shell)) || Response.error();
       }
     })());
-  } else if (url.href === validator || url.href.startsWith(modelUrl)) {
-    const name = url.href === validator ? shellCache : detectorCache;
+  } else if (scripts.includes(url.href) || url.href.startsWith(modelUrl)) {
+    const name = scripts.includes(url.href) ? shellCache : detectorCache;
     event.respondWith((async () => {
       const cache = await caches.open(name);
       const cached = await cache.match(request);
