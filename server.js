@@ -6,6 +6,8 @@ const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/index.html', ['index.html', 'text/html']],
   ['/validation.js', ['validation.js', 'text/javascript']],
+  ['/catalog.js', ['catalog.js', 'text/javascript']],
+  ['/sky-guide.js', ['sky-guide.js', 'text/javascript']],
   ['/sw.js', ['sw.js', 'text/javascript']]
 ]);
 
