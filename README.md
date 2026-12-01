@@ -33,3 +33,7 @@ A seção NASA consulta a [NASA Image and Video Library](https://api.nasa.gov/) 
 ### Encontre sua estrela
 
 Informe sua localização no catálogo e escolha **Encontrar** em uma estrela acima do horizonte. Ligue a câmera traseira, localize a estrela pela direção e altura, acione **Marcar na câmera** e toque na estrela na imagem. O marcador acompanha aproximadamente a direção em que foi colocado enquanto a câmera e os sensores estiverem ativos. A identificação é feita pelo usuário.
+
+### Nomes sobre a câmera
+
+Com localização e direção do aparelho, a câmera sobrepõe estrelas brilhantes acima do horizonte usando o catálogo local. As posições são aproximadas e podem ser ajustadas marcando manualmente uma estrela conhecida. O cálculo funciona com o catálogo em cache, sem identificar pontos luminosos no vídeo. É possível ocultar os nomes pelo botão no visor.
