@@ -38,6 +38,14 @@
   const directions = ['N','NE','L','SE','S','SO','O','NO'];
   let observer;
 
+  root.celestialSky = {
+    get observer() { return observer; },
+    position(star, date) {
+      return observer && horizontalPosition(star[2], star[3], ...observer, date);
+    },
+    requestLocation() { get('catalog-gps').click(); }
+  };
+
   function showStars() {
     const filter = get('catalog-filter').value.trim().toLocaleLowerCase('pt-BR');
     const now = new Date();
@@ -61,7 +69,7 @@
         guide.textContent = 'Encontrar';
         guide.setAttribute('aria-label', 'Encontrar ' + name);
         guide.onclick = () => {
-          root.dispatchEvent(new CustomEvent('celestial-reference-star', {detail:{name,bearing}}));
+          root.dispatchEvent(new CustomEvent('celestial-reference-star', {detail:{name,bearing,star:[name,constellation,ra,dec,magnitude]}}));
           get('star-reference').scrollIntoView({block:'center'});
           get('mark-star').focus({preventScroll:true});
         };
@@ -82,16 +90,19 @@
     observer = [get('catalog-lat').valueAsNumber, get('catalog-lon').valueAsNumber];
     try { localStorage.setItem('celestial-observer', JSON.stringify(observer)); } catch {}
     showStars();
+    root.dispatchEvent(new Event('celestial-location-change'));
   };
   get('catalog-clear').onclick = () => {
     observer = undefined;
     coordinates.reset();
     try { localStorage.removeItem('celestial-observer'); } catch {}
     showStars();
+    root.dispatchEvent(new Event('celestial-location-change'));
   };
   get('catalog-gps').onclick = () => {
     if (!navigator.geolocation) {
       catalogStatus.textContent = 'Informe latitude e longitude para localizar as estrelas.';
+      root.dispatchEvent(new Event('celestial-location-error'));
       return;
     }
     catalogStatus.textContent = 'Buscando a localização…';
@@ -101,6 +112,7 @@
       coordinates.requestSubmit();
     }, () => {
       catalogStatus.textContent = 'Localização indisponível. Digite latitude e longitude.';
+      root.dispatchEvent(new Event('celestial-location-error'));
     }, {timeout:10000, maximumAge:60000});
   };
   get('catalog-filter').oninput = showStars;
