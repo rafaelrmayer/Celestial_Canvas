@@ -20,6 +20,10 @@ button[aria-pressed=true]{background:#f4c28f;color:#191219}.actions{display:flex
 .check{display:flex;align-items:center;gap:8px;min-height:44px;font-size:.9rem}
 :focus-visible{outline:2px solid #f4c28f;outline-offset:3px}
 @media(max-width:760px){.layout{grid-template-columns:1fr}canvas{height:55vh;min-height:320px}aside{padding:14px}}
+.poem{max-width:650px;margin:28px auto 0;padding:22px clamp(16px,4vw,34px);border-left:2px solid #fac387}
+.poem h2{color:#fac387;font:500 clamp(1.45rem,4vw,2rem) Georgia,serif}
+.poem p{color:#e2e8f7;font:400 clamp(1rem,2.5vw,1.18rem)/1.7 Georgia,serif;margin:0 0 1em}
+.poem .poem-signature{font-style:italic;color:#fac387;margin-bottom:0}
 </style>
 </head>
 <body>
@@ -42,6 +46,23 @@ button[aria-pressed=true]{background:#f4c28f;color:#191219}.actions{display:flex
 <div class="actions"><button id="pause" type="button" aria-pressed="false">Pausar</button><button id="reset" type="button">Restaurar</button></div>
 </aside>
 </div>
+<section class="poem" aria-labelledby="poem-title">
+  <h2 id="poem-title">Para Fernanda</h2>
+  <p>Algumas estrelas já iluminavam o céu<br>
+  antes de haver olhos na Terra para vê-las.<br>
+  A luz partiu, atravessou o escuro<br>
+  e ainda chega, mesmo numa noite comum.</p>
+  <p>Perto de um buraco negro,<br>
+  dois relógios podem discordar sobre uma hora.<br>
+  Aqui, o meu anda como sempre,<br>
+  mas desde que te conheci<br>
+  eu reparo mais no tempo que passo olhando para cima.</p>
+  <p>Quando a gente estiver sob o mesmo céu,<br>
+  quero te mostrar a primeira estrela que eu encontrar.<br>
+  E, se você encontrar antes,<br>
+  me mostra onde olhar.</p>
+  <p class="poem-signature">Rafael</p>
+</section>
 </main>
 <script>
 const el = id => document.getElementById(id);
