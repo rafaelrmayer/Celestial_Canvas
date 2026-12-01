@@ -49,6 +49,7 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #34476c}
 </section>
 <div class="tools" id="sky-label-tools" hidden>
   <button id="sky-label-toggle" type="button" aria-pressed="true">Nomes das estrelas</button>
+  <button id="sky-density-toggle" type="button" aria-pressed="false">Mais estrelas</button>
   <button id="sky-constellation-toggle" type="button" aria-pressed="true">Constelações</button>
   <button id="sky-location" type="button">Usar localização</button>
   <small id="sky-label-status" role="status"></small>
@@ -113,7 +114,7 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #34476c}
 </details>
 </main>
 <script src="validation.js"></script>
-<script src="catalog.js" defer></script>
+<script src="catalog.js?v=7" defer></script>
 <script src="sky-guide.js?v=5" defer></script>
 <script>
 const byId = id => document.getElementById(id);
@@ -141,6 +142,7 @@ let cameraStrokes = [];
 let orientation;
 let headingOffset;
 let skyLabels = true;
+let starMagnitudeLimit = 3.5;
 let skyConstellations = true;
 const skyFigures = [
   {name:'Órion', paths:[
@@ -179,7 +181,7 @@ function refreshSkyTargets() {
   const now = new Date();
   skyTargetMinute = Math.floor(now.getTime() / 60000);
   skyTargets = sky?.observer ? window.celestialCatalog
-    .filter(star => star[4] <= 2.8 || figureStars.has(star[0]))
+    .filter(star => star[4] <= starMagnitudeLimit || figureStars.has(star[0]))
     .flatMap(star => {
       const position = sky.position(star, now);
       return position.elevation > 0 ? [{name:star[0], ray:horizonRay(position), magnitude:star[4]}] : [];
@@ -263,17 +265,30 @@ function drawSkyLabels() {
 
   if (!skyLabels) return;
   for (const star of skyTargets) {
-    if (star.magnitude > 2.8 || (starRay && star.name === referenceStar?.name)) continue;
+    if (star.magnitude > starMagnitudeLimit || (starRay && star.name === referenceStar?.name)) continue;
     const point = points.get(star.name);
     if (!point || !onScreen(point)) continue;
     const [x, y] = point;
     ctx.beginPath();
-    ctx.arc(x, y, 2.8, 0, Math.PI * 2);
+    ctx.arc(x, y, star.magnitude <= 2.8 ? 2.8 : 1.8, 0, Math.PI * 2);
     ctx.fillStyle = '#f8e5b5';
     ctx.fill();
     label(star.name, x + 8, y - 5, '#f8e5b5', '600 13px system-ui');
   }
 }
+
+byId('sky-density-toggle').onclick = event => {
+  const detailed = starMagnitudeLimit === 3.5;
+  starMagnitudeLimit = detailed ? 4.5 : 3.5;
+  event.currentTarget.setAttribute('aria-pressed', detailed);
+  if (!skyLabels) {
+    skyLabels = true;
+    byId('sky-label-toggle').setAttribute('aria-pressed', 'true');
+  }
+  refreshSkyTargets();
+  updateSkyLabelStatus();
+  draw();
+};
 
 byId('sky-constellation-toggle').onclick = event => {
   skyConstellations = !skyConstellations;
