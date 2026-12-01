@@ -47,6 +47,11 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #34476c}
   </div>
   <p id="star-status" role="status"></p>
 </section>
+<div class="tools" id="sky-label-tools" hidden>
+  <button id="sky-label-toggle" type="button" aria-pressed="true">Nomes das estrelas</button>
+  <button id="sky-location" type="button">Usar localização</button>
+  <small id="sky-label-status" role="status"></small>
+</div>
 <p id="instructions">Arraste de uma estrela a outra ou selecione duas estrelas pelo teclado.</p>
 <div class="sky-view" id="sky-view">
 <video id="camera-view" playsinline muted hidden></video>
@@ -108,7 +113,7 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #34476c}
 </main>
 <script src="validation.js"></script>
 <script src="catalog.js" defer></script>
-<script src="sky-guide.js" defer></script>
+<script src="sky-guide.js?v=5" defer></script>
 <script>
 const byId = id => document.getElementById(id);
 const canvas = byId('sky');
@@ -133,6 +138,102 @@ let verdict = validateOrion(edges);
 let handCursor;
 let cameraStrokes = [];
 let orientation;
+let headingOffset;
+let skyLabels = true;
+let skyTargets = [];
+let skyTargetMinute;
+let skyLocationUnavailable = false;
+let skyCalibration;
+const skyLabelStatus = byId('sky-label-status');
+
+function horizonRay({azimuth, elevation}) {
+  const az = azimuth * radians, alt = elevation * radians;
+  return [Math.sin(az) * Math.cos(alt), Math.cos(az) * Math.cos(alt), Math.sin(alt)];
+}
+
+function alignToReference(ray, from, to) {
+  const azFrom = Math.atan2(from[1], from[0]);
+  const azTo = Math.atan2(to[1], to[0]);
+  const elevation = point => Math.atan2(point[2], Math.hypot(point[0], point[1]));
+  const yawed = rotate(ray, 'z', -azFrom);
+  const tilted = rotate(yawed, 'y', elevation(from) - elevation(to));
+  return rotate(tilted, 'z', azTo);
+}
+
+function refreshSkyTargets() {
+  const sky = window.celestialSky;
+  const now = new Date();
+  skyTargetMinute = Math.floor(now.getTime() / 60000);
+  skyTargets = sky?.observer ? window.celestialCatalog
+    .filter(star => star[4] <= 2.8)
+    .flatMap(star => {
+      const position = sky.position(star, now);
+      return position.elevation > 0 ? [{name:star[0], ray:horizonRay(position), magnitude:star[4]}] : [];
+    }) : [];
+}
+
+function updateSkyLabelStatus() {
+  if (video.hidden) return;
+  const observer = window.celestialSky?.observer;
+  byId('sky-location').hidden = Boolean(observer) || !skyLabels;
+  const message = !skyLabels ? ''
+    : !observer ? (skyLocationUnavailable ? 'Use a localização ou informe as coordenadas no catálogo.' : 'Aguardando localização…')
+    : !orientation || (!skyCalibration && headingOffset === undefined)
+      ? 'Sem direção da bússola. Marque uma estrela no catálogo para alinhar.'
+      : skyCalibration ? 'Mapa ajustado pela estrela marcada.' : 'Posições estimadas pelo catálogo e pela bússola.';
+  if (skyLabelStatus.textContent !== message) skyLabelStatus.textContent = message;
+}
+
+function drawSkyLabels() {
+  if (!skyLabels || !orientation || !video.videoWidth ||
+      (!skyCalibration && headingOffset === undefined)) return;
+  if (skyTargetMinute !== Math.floor(Date.now() / 60000)) refreshSkyTargets();
+  const drawn = [];
+  ctx.font = '600 13px system-ui';
+  ctx.textAlign = 'left';
+  for (const star of skyTargets) {
+    if (starRay && star.name === referenceStar?.name) continue;
+    const ray = skyCalibration
+      ? alignToReference(star.ray, skyCalibration.from, skyCalibration.to)
+      : rotate(star.ray, 'z', headingOffset);
+    const point = projectCamera(ray, true);
+    if (!point) continue;
+    const [x, y] = point;
+    if (x < 5 || y < 16 || x > width - 5 || y > height - 5) continue;
+    ctx.beginPath();
+    ctx.arc(x, y, 2.8, 0, Math.PI * 2);
+    ctx.fillStyle = '#f8e5b5';
+    ctx.fill();
+    const labelWidth = ctx.measureText(star.name).width;
+    const labelX = Math.max(4, Math.min(x + 8, width - labelWidth - 4));
+    const box = [labelX, y - 17, labelX + labelWidth, y + 1];
+    if (drawn.some(other => box[0] < other[2] + 6 && box[2] > other[0] - 6 &&
+      box[1] < other[3] && box[3] > other[1])) continue;
+    drawn.push(box);
+    ctx.strokeStyle = '#080d19';
+    ctx.lineWidth = 3;
+    ctx.strokeText(star.name, labelX, y - 5);
+    ctx.fillText(star.name, labelX, y - 5);
+  }
+}
+
+byId('sky-label-toggle').onclick = event => {
+  skyLabels = !skyLabels;
+  event.currentTarget.setAttribute('aria-pressed', skyLabels);
+  updateSkyLabelStatus();
+  draw();
+};
+byId('sky-location').onclick = () => window.celestialSky?.requestLocation();
+window.addEventListener('celestial-location-change', () => {
+  skyCalibration = undefined;
+  refreshSkyTargets();
+  updateSkyLabelStatus();
+  draw();
+});
+window.addEventListener('celestial-location-error', () => {
+  skyLocationUnavailable = true;
+  updateSkyLabelStatus();
+});
 let referenceStar;
 let starRay;
 let markingStar = false;
@@ -149,6 +250,8 @@ function setStarMarking(value) {
 
 function selectReferenceStar(event) {
   referenceStar = event.detail;
+  skyCalibration = undefined;
+  updateSkyLabelStatus();
   starRay = undefined;
   setStarMarking(false);
   byId('star-reference').hidden = false;
@@ -186,6 +289,8 @@ byId('mark-star').onclick = () => {
 
 byId('clear-star').onclick = () => {
   referenceStar = starRay = undefined;
+  skyCalibration = undefined;
+  updateSkyLabelStatus();
   setStarMarking(false);
   byId('star-reference').hidden = true;
   draw();
@@ -301,6 +406,7 @@ function draw() {
     ctx.textAlign = name === 'Alnitak' ? 'right' : 'left';
     ctx.fillText(name, x + (name === 'Alnitak' ? -7 : 7), y + (name === 'Alnilam' ? 16 : -7));
   }
+  if (!video.hidden) drawSkyLabels();
   if (!video.hidden && starRay) {
     const point = projectCamera(starRay, true);
     if (point && point[0] >= 0 && point[0] <= width && point[1] >= 0 && point[1] <= height) {
@@ -438,6 +544,9 @@ function penUp(event) {
     const [x,y] = position(event);
     if (Math.hypot(x-start[0], y-start[1]) > 20 || x < 0 || y < 0 || x > width || y > height) return;
     starRay = cameraPoint([x,y], true);
+    const reference = referenceStar.star && window.celestialSky?.position(referenceStar.star, new Date());
+    if (reference) skyCalibration = {from:horizonRay(reference), to:starRay};
+    updateSkyLabelStatus();
     setStarMarking(false);
     starStatus.textContent = referenceStar.name + ' marcada. Mova o aparelho e volte para conferir.';
     draw();
@@ -582,12 +691,27 @@ const anchorStatus = byId('anchor-status');
 function readOrientation(event) {
   if (!cameraSession || ![event.alpha, event.beta, event.gamma].every(Number.isFinite)) return;
   orientation = {alpha:event.alpha*radians, beta:event.beta*radians, gamma:event.gamma*radians};
+  if (event.absolute) headingOffset = 0;
+  else if (Number.isFinite(event.webkitCompassHeading) && event.webkitCompassAccuracy >= 0) {
+    headingOffset = orientation.alpha + event.webkitCompassHeading * radians;
+  } else if (Number.isFinite(cameraSession.absoluteAlpha)) {
+    headingOffset = orientation.alpha - cameraSession.absoluteAlpha;
+  }
+  updateSkyLabelStatus();
   if (anchorStatus.textContent !== 'Traços seguem a direção do aparelho nesta sessão.') {
     anchorStatus.textContent = 'Traços seguem a direção do aparelho nesta sessão.';
   }
   if (!video.hidden) draw();
 }
 window.addEventListener('deviceorientation', readOrientation);
+window.addEventListener('deviceorientationabsolute', event => {
+  if (!cameraSession || !event.absolute || !Number.isFinite(event.alpha)) return;
+  cameraSession.absoluteAlpha = event.alpha * radians;
+  if (orientation) {
+    headingOffset = orientation.alpha - cameraSession.absoluteAlpha;
+    updateSkyLabelStatus();
+  } else readOrientation(event);
+});
 let cameraSession;
 let modelScript;
 
@@ -617,7 +741,9 @@ function stopCamera(message = '') {
   video.hidden = true;
   anchorStatus.hidden = true;
   cameraStrokes = [];
-  starRay = undefined;
+  starRay = skyCalibration = undefined;
+  headingOffset = undefined;
+  byId('sky-label-tools').hidden = true;
   setStarMarking(false);
   if (referenceStar) starStatus.textContent = 'Ligue a câmera para marcar a estrela novamente.';
   orientation = undefined;
@@ -700,6 +826,10 @@ cameraButton.onclick = async () => {
     session.stream = stream;
     video.srcObject = stream;
     video.hidden = false;
+    byId('sky-label-tools').hidden = false;
+    refreshSkyTargets();
+    if (!window.celestialSky?.observer) window.celestialSky?.requestLocation();
+    updateSkyLabelStatus();
     skyView.classList.add('camera-on');
     byId('view-label').textContent = 'Câmera traseira';
     setMode('free');
