@@ -24,7 +24,7 @@ A resposta contém as listas `correct`, `extra` e `missing`, além de `total`. A
 
 ## Catálogo e NASA
 
-O catálogo inclui estrelas de magnitude aparente até 3,5. Os dados vêm do [HYG v4.1, David Nash / Astronexus](https://github.com/astronexus/HYG-Database/tree/main/hyg/CURRENT), sob [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). O recorte exclui o Sol, converte ascensão reta de horas para graus e arredonda as coordenadas J2000.
+O catálogo inclui estrelas de magnitude aparente até 4,5. Os dados vêm do [HYG v4.1, David Nash / Astronexus](https://github.com/astronexus/HYG-Database/tree/main/hyg/CURRENT), sob [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). O recorte exclui o Sol, converte ascensão reta de horas para graus e arredonda as coordenadas J2000.
 
 A localização é usada no próprio navegador para calcular azimute e altura aproximados. As coordenadas ficam salvas no navegador até o usuário limpá-las. A lista informa a posição em relação ao horizonte geométrico e independe de clima, iluminação e obstáculos.
 
@@ -39,3 +39,5 @@ Informe sua localização no catálogo e escolha **Encontrar** em uma estrela ac
 Com localização e direção do aparelho, a câmera sobrepõe estrelas brilhantes acima do horizonte usando o catálogo local. As posições são aproximadas e podem ser ajustadas marcando manualmente uma estrela conhecida. O cálculo funciona com o catálogo em cache, sem identificar pontos luminosos no vídeo. É possível ocultar os nomes pelo botão no visor.
 
 O botão **Constelações** mostra ou oculta os contornos simplificados de Órion, Cruzeiro do Sul e Escorpião. As linhas usam o catálogo local e aparecem nas regiões do céu que entram no visor. A opção de nomes das estrelas é independente.
+
+O visor começa com estrelas de magnitude até 3,5. **Mais estrelas** amplia a projeção até magnitude 4,5. Os nomes das mais brilhantes têm prioridade quando os rótulos disputam espaço.
