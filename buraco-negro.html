@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Horizonte Negro</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#080b13;color:#edf2fd}
+*{box-sizing:border-box}body{margin:0}main{width:min(1200px,100% - 28px);margin:24px auto}
+header{display:flex;align-items:end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+h1{font:500 clamp(2.3rem,6vw,4.5rem)/.95 Georgia,serif;margin:0;letter-spacing:-.045em}
+a{color:#becdee}p{color:#c0cbe1;margin:.65rem 0;line-height:1.45}.layout{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:14px}
+.view{position:relative;overflow:hidden;border-radius:18px;border:1px solid #394359;background:#050610}
+canvas{width:100%;height:100%;min-height:520px;display:block}.caption{position:absolute;bottom:12px;left:14px;font-size:.85rem;margin:0;padding:6px 9px;background:#0b101de8;border-radius:7px}
+aside{padding:17px;border:1px solid #394359;background:#111726;border-radius:18px}
+h2{margin:0 0 .9rem;font-size:1.1rem}.control{display:grid;grid-template-columns:1fr auto;gap:5px;margin:0 0 14px;font-size:.92rem}
+input[type=range]{grid-column:1/-1;width:100%;margin:0;accent-color:#fac387;min-height:30px}
+output{color:#fac387;font-variant-numeric:tabular-nums}button{font:inherit;padding:9px 12px;min-height:44px;background:#202b43;color:inherit;border:1px solid #52617f;border-radius:8px;cursor:pointer}
+button[aria-pressed=true]{background:#f4c28f;color:#191219}.actions{display:flex;gap:7px;flex-wrap:wrap}
+.check{display:flex;align-items:center;gap:8px;min-height:44px;font-size:.9rem}
+:focus-visible{outline:2px solid #f4c28f;outline-offset:3px}
+@media(max-width:760px){.layout{grid-template-columns:1fr}canvas{height:55vh;min-height:320px}aside{padding:14px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><h1>Horizonte Negro</h1><p>Um buraco negro e três mundos em órbita.</p></div><a href="/">Voltar ao Celestial Canvas</a></header>
+<div class="layout">
+<section class="view" aria-label="Visor do sistema orbital">
+<canvas id="scene" role="img" aria-label="Ilustração animada de um buraco negro com disco de acreção e três planetas em órbita"></canvas>
+<p class="caption">Visualização artística · órbitas fora de escala</p>
+</section>
+<aside aria-label="Controles da visualização">
+<h2>Disco de acreção</h2>
+<div class="control"><label for="tilt">Inclinação</label><output id="tiltValue" for="tilt"></output><input type="range" id="tilt" min="4" max="55" value="14"></div>
+<div class="control"><label for="glow">Brilho</label><output id="glowValue" for="glow"></output><input type="range" id="glow" min="15" max="140" value="95"></div>
+<div class="control"><label for="disk">Extensão</label><output id="diskValue" for="disk"></output><input type="range" id="disk" min="65" max="118" value="95"></div>
+<div class="control"><label for="lens">Efeito de lente</label><output id="lensValue" for="lens"></output><input type="range" id="lens" min="0" max="100" value="75"></div>
+<h2>Órbitas</h2>
+<div class="control"><label for="speed">Velocidade</label><output id="speedValue" for="speed"></output><input type="range" id="speed" min="0" max="200" value="100"></div>
+<label class="check"><input type="checkbox" id="orbit" checked> Mostrar trajetórias</label>
+<div class="actions"><button id="pause" type="button" aria-pressed="false">Pausar</button><button id="reset" type="button">Restaurar</button></div>
+</aside>
+</div>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const scene = el('scene');
+const ctx = scene.getContext('2d');
+const tau = Math.PI * 2;
+const inputs = ['tilt','glow','disk','lens','speed'];
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let paused = reducedMotion, width, height, time = 0, last;
+let seed = 1483;
+function random() {
+  seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+  return seed / 4294967296;
+}
+const stars = Array.from({length:370}, () => [random(),random(),random(),random()]);
+const sparks = Array.from({length:330}, () => [random(),random()*tau,random(),random()]);
+const planets = [
+  {name:'Mundo oceânico', color:'#5fb5d2', light:'#d5faff', dark:'#071b30', orbit:1.6, size:.17, angle:2.5, speed:.23},
+  {name:'Planeta rochoso', color:'#b47757', light:'#ffd3a2', dark:'#29130f', orbit:2.08, size:.13, angle:5.5, speed:.15},
+  {name:'Gigante de gelo', color:'#7b86c9', light:'#eee8ff', dark:'#211738', orbit:2.44, size:.21, angle:.44, speed:.1}
+];
+const value = id => Number(el(id).value);
+const fraction = id => value(id)/100;
+function sync() {
+  for (const id of inputs) el(id+'Value').textContent = value(id) + (id === 'tilt' ? '°' : '%');
+  el('pause').textContent = paused ? 'Continuar' : 'Pausar';
+  el('pause').setAttribute('aria-pressed', paused);
+}
+for (const id of inputs) el(id).addEventListener('input', sync);
+el('pause').onclick = () => {paused = !paused; sync();};
+el('reset').onclick = () => {
+  for (const id of inputs) el(id).value = el(id).defaultValue;
+  el('orbit').checked = true; time = 0; paused = reducedMotion; sync();
+};
+function resize() {
+  const rect = scene.getBoundingClientRect();
+  width = rect.width;
+  height = rect.height;
+  const density = Math.min(2,devicePixelRatio || 1);
+  scene.width = Math.round(width*density);
+  scene.height = Math.round(height*density);
+  ctx.setTransform(density,0,0,density,0,0);
+}
+new ResizeObserver(resize).observe(scene);
+sync();
+
+function ellipse(x,y,a,b,start,end) {
+  ctx.beginPath();
+  ctx.ellipse(x,y,a,b,0,start,end);
+}
+function drawPlanet(planet, x, y, size, cx, cy) {
+  const angle = Math.atan2(cy-y,cx-x);
+  const lx = Math.cos(angle), ly = Math.sin(angle);
+  const surface = ctx.createRadialGradient(x+lx*size*.62,y+ly*size*.62,size*.05,x,y,size*1.07);
+  surface.addColorStop(0,planet.light);surface.addColorStop(.48,planet.color);surface.addColorStop(.83,planet.dark);surface.addColorStop(1,'#090d1a');
+  ellipse(x,y,size,size,0,tau);
+  ctx.fillStyle=surface;ctx.fill();
+  ctx.save();ctx.clip();
+  ctx.strokeStyle=planet.light+'67';ctx.lineWidth=Math.max(.65,size*.07);
+  for(let i=-2;i<=2;i++){
+    const offset=i*size*.27;
+    ctx.beginPath();
+    ctx.moveTo(x-size,y+offset);
+    ctx.bezierCurveTo(x-size*.2,y+offset-size*.55,x+size*.25,y+offset+size*.28,x+size,y+offset-size*.28);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ellipse(x,y,size,size,0,tau);ctx.strokeStyle=planet.color+'b0';ctx.lineWidth=.9;ctx.stroke();
+  ctx.font='600 12px system-ui';ctx.textAlign='center';
+  const labelX=Math.max(55,Math.min(width-55,x));
+  ctx.strokeStyle='#080b13';ctx.lineWidth=4;ctx.strokeText(planet.name,labelX,y+size+15);
+  ctx.fillStyle='#e6ecff';ctx.fillText(planet.name,labelX,y+size+15);
+}
+function diskHalf(cx,cy,inner,outer,inclination,power,front) {
+  const start=front?0:Math.PI, end=front?Math.PI:tau;
+  ctx.save();
+  ctx.globalCompositeOperation='screen';
+  for(let i=0;i<55;i++){
+    const t=i/54, radius=inner+(outer-inner)*t;
+    const alpha=(.08+.21*(1-t))*(.72+.28*Math.sin(i*4.83+time*.7));
+    ellipse(cx,cy,radius,radius*inclination,start,end);
+    ctx.globalAlpha=Math.min(1,power*alpha);
+    ctx.strokeStyle=t<.24?'#ffddaf':t<.66?'#ee9a54':'#a54e2f';
+    ctx.lineWidth=1.1+1.65*(1-t);
+    ctx.stroke();
+  }
+  for(const [r,base,heat,scale] of sparks){
+    const theta=(base+time*(.23+.64*(1-r)))%tau;
+    if((theta<Math.PI)!==front)continue;
+    const radius=inner+(outer-inner)*r;
+    ctx.globalAlpha=Math.min(1,power*(.15+.52*heat));
+    ctx.fillStyle=heat>.72?'#fff1d3':'#e89458';
+    ctx.fillRect(cx+radius*Math.cos(theta),cy+radius*inclination*Math.sin(theta),1+scale*2,.8+scale);
+  }
+  ctx.restore();
+}
+function draw(now) {
+  if (last !== undefined && !paused) time += Math.min(.05,(now-last)/1000)*fraction('speed');
+  last=now;
+  if (!width || !height) return;
+  const cx=width*.5,cy=height*.47,unit=Math.min(width,height)*.17;
+  const shadow=unit*.56,inclination=Math.sin(value('tilt')*Math.PI/180);
+  const power=fraction('glow'),outer=unit*(.65+fraction('disk')*.87);
+  const plane=Math.max(.28,inclination);
+  const background=ctx.createRadialGradient(cx,cy,0,cx,cy,Math.max(width,height)*.69);
+  background.addColorStop(0,'#1c1220');background.addColorStop(.53,'#0b1020');background.addColorStop(1,'#04050c');
+  ctx.fillStyle=background;ctx.fillRect(0,0,width,height);
+  for(const [x,y,shine,size] of stars){
+    ctx.globalAlpha=.15+.75*shine;ctx.fillStyle=shine>.76?'#ffe5cc':'#bfcee8';
+    ctx.fillRect(x*width,y*height,.55+size*1.5,.55+size*1.5);
+  }
+  ctx.globalAlpha=1;
+  const bodies=planets.map(p=>{
+    const theta=p.angle+time*p.speed, distance=unit*p.orbit;
+    return {p,x:cx+distance*Math.cos(theta),y:cy+distance*plane*Math.sin(theta),front:Math.sin(theta)>=0};
+  });
+  if(el('orbit').checked){
+    ctx.strokeStyle='#94a7cc47';ctx.lineWidth=1;ctx.setLineDash([4,6]);
+    for(const p of planets){ellipse(cx,cy,unit*p.orbit,unit*p.orbit*plane,0,tau);ctx.stroke();}
+    ctx.setLineDash([]);
+  }
+  for(const b of bodies.filter(body=>!body.front))drawPlanet(b.p,b.x,b.y,unit*b.p.size,cx,cy);
+  diskHalf(cx,cy,shadow*.88,outer,inclination,power,false);
+  const lens=fraction('lens');
+  if(lens>0){
+    ctx.save();ctx.globalCompositeOperation='screen';
+    for(let i=0;i<20;i++){
+      const radius=shadow*(1.01+i*.026);
+      ellipse(cx,cy,radius*1.14,radius*(1.04+lens*.28),Math.PI,tau);
+      ctx.strokeStyle='#ffbb74';ctx.globalAlpha=power*lens*(.48-i*.018);ctx.lineWidth=2.2;ctx.stroke();
+      ellipse(cx,cy,radius*1.09,radius*(.73+lens*.21),0,Math.PI);
+      ctx.globalAlpha=power*lens*(.24-i*.008);ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ellipse(cx,cy,shadow,shadow,0,tau);ctx.fillStyle='#020204';ctx.fill();
+  if(lens>0){
+    ctx.strokeStyle='#ffe5bb';ctx.globalAlpha=lens*.65;ctx.lineWidth=1.1;ctx.stroke();
+    ctx.globalAlpha=1;
+  }
+  diskHalf(cx,cy,shadow*.88,outer,inclination,power,true);
+  for(const b of bodies.filter(body=>body.front))drawPlanet(b.p,b.x,b.y,unit*b.p.size,cx,cy);
+}
+function frame(now){draw(now);requestAnimationFrame(frame);}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
