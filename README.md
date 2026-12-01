@@ -37,3 +37,5 @@ Informe sua localização no catálogo e escolha **Encontrar** em uma estrela ac
 ### Nomes sobre a câmera
 
 Com localização e direção do aparelho, a câmera sobrepõe estrelas brilhantes acima do horizonte usando o catálogo local. As posições são aproximadas e podem ser ajustadas marcando manualmente uma estrela conhecida. O cálculo funciona com o catálogo em cache, sem identificar pontos luminosos no vídeo. É possível ocultar os nomes pelo botão no visor.
+
+O botão **Constelações** mostra ou oculta os contornos simplificados de Órion, Cruzeiro do Sul e Escorpião. As linhas usam o catálogo local e aparecem nas regiões do céu que entram no visor. A opção de nomes das estrelas é independente.
