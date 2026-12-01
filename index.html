@@ -49,6 +49,7 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #34476c}
 </section>
 <div class="tools" id="sky-label-tools" hidden>
   <button id="sky-label-toggle" type="button" aria-pressed="true">Nomes das estrelas</button>
+  <button id="sky-constellation-toggle" type="button" aria-pressed="true">Constelações</button>
   <button id="sky-location" type="button">Usar localização</button>
   <small id="sky-label-status" role="status"></small>
 </div>
@@ -140,6 +141,19 @@ let cameraStrokes = [];
 let orientation;
 let headingOffset;
 let skyLabels = true;
+let skyConstellations = true;
+const skyFigures = [
+  {name:'Órion', paths:[
+    ['Betelgeuse','Bellatrix','Mintaka','Alnilam','Alnitak','Betelgeuse'],
+    ['Mintaka','Rigel','Saiph','Alnitak']
+  ]},
+  {name:'Cruzeiro do Sul', paths:[['Gacrux','Acrux'], ['Mimosa','Imai']]},
+  {name:'Escorpião', paths:[
+    ['Acrab','Dschubba','Fang'], ['Dschubba','Alniyat','Antares','Paikauhale',
+      'Larawag','Xamidimura','Eta Sco','Sargas','Iot-1 Sco','Fuyue','Kap Sco','Shaula','Lesath']
+  ]}
+];
+const figureStars = new Set(skyFigures.flatMap(figure => figure.paths.flat()));
 let skyTargets = [];
 let skyTargetMinute;
 let skyLocationUnavailable = false;
@@ -165,7 +179,7 @@ function refreshSkyTargets() {
   const now = new Date();
   skyTargetMinute = Math.floor(now.getTime() / 60000);
   skyTargets = sky?.observer ? window.celestialCatalog
-    .filter(star => star[4] <= 2.8)
+    .filter(star => star[4] <= 2.8 || figureStars.has(star[0]))
     .flatMap(star => {
       const position = sky.position(star, now);
       return position.elevation > 0 ? [{name:star[0], ray:horizonRay(position), magnitude:star[4]}] : [];
@@ -175,8 +189,9 @@ function refreshSkyTargets() {
 function updateSkyLabelStatus() {
   if (video.hidden) return;
   const observer = window.celestialSky?.observer;
-  byId('sky-location').hidden = Boolean(observer) || !skyLabels;
-  const message = !skyLabels ? ''
+  const skyOverlay = skyLabels || skyConstellations;
+  byId('sky-location').hidden = Boolean(observer) || !skyOverlay;
+  const message = !skyOverlay ? ''
     : !observer ? (skyLocationUnavailable ? 'Use a localização ou informe as coordenadas no catálogo.' : 'Aguardando localização…')
     : !orientation || (!skyCalibration && headingOffset === undefined)
       ? 'Sem direção da bússola. Marque uma estrela no catálogo para alinhar.'
@@ -185,38 +200,87 @@ function updateSkyLabelStatus() {
 }
 
 function drawSkyLabels() {
-  if (!skyLabels || !orientation || !video.videoWidth ||
+  if ((!skyLabels && !skyConstellations) || !orientation || !video.videoWidth ||
       (!skyCalibration && headingOffset === undefined)) return;
   if (skyTargetMinute !== Math.floor(Date.now() / 60000)) refreshSkyTargets();
-  const drawn = [];
-  ctx.font = '600 13px system-ui';
-  ctx.textAlign = 'left';
+  const points = new Map();
   for (const star of skyTargets) {
-    if (starRay && star.name === referenceStar?.name) continue;
     const ray = skyCalibration
       ? alignToReference(star.ray, skyCalibration.from, skyCalibration.to)
       : rotate(star.ray, 'z', headingOffset);
-    const point = projectCamera(ray, true);
-    if (!point) continue;
+    const projected = projectCamera(ray, true);
+    if (projected) points.set(star.name, projected);
+  }
+
+  const occupied = [];
+  const onScreen = ([x, y]) => x >= 5 && y >= 16 && x <= width - 5 && y <= height - 5;
+  function label(name, x, y, color, font) {
+    ctx.font = font;
+    ctx.textAlign = 'left';
+    const labelWidth = ctx.measureText(name).width;
+    const labelX = Math.max(4, Math.min(x, width - labelWidth - 4));
+    const baseline = Math.max(16, y);
+    const box = [labelX, baseline - 15, labelX + labelWidth, baseline + 3];
+    if (occupied.some(other => box[0] < other[2] + 6 && box[2] > other[0] - 6 &&
+      box[1] < other[3] && box[3] > other[1])) return;
+    occupied.push(box);
+    ctx.strokeStyle = '#080d19';
+    ctx.lineWidth = 3;
+    ctx.strokeText(name, labelX, baseline);
+    ctx.fillStyle = color;
+    ctx.fillText(name, labelX, baseline);
+  }
+
+  if (skyConstellations) {
+    for (const figure of skyFigures) {
+      const visibleNodes = new Map();
+      ctx.beginPath();
+      for (const path of figure.paths) {
+        for (let i = 1; i < path.length; i++) {
+          const a = points.get(path[i-1]), b = points.get(path[i]);
+          if (!a || !b) continue;
+          ctx.moveTo(...a);
+          ctx.lineTo(...b);
+          if (onScreen(a)) visibleNodes.set(path[i-1], a);
+          if (onScreen(b)) visibleNodes.set(path[i], b);
+        }
+      }
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#101b32';
+      ctx.stroke();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#8de6e0';
+      ctx.stroke();
+
+      const nodes = [...visibleNodes.values()];
+      if (nodes.length >= 2) {
+        const left = Math.min(...nodes.map(point => point[0]));
+        const top = Math.min(...nodes.map(point => point[1]));
+        label(figure.name, left, top - 12, '#a5fff0', '700 15px system-ui');
+      }
+    }
+  }
+
+  if (!skyLabels) return;
+  for (const star of skyTargets) {
+    if (star.magnitude > 2.8 || (starRay && star.name === referenceStar?.name)) continue;
+    const point = points.get(star.name);
+    if (!point || !onScreen(point)) continue;
     const [x, y] = point;
-    if (x < 5 || y < 16 || x > width - 5 || y > height - 5) continue;
     ctx.beginPath();
     ctx.arc(x, y, 2.8, 0, Math.PI * 2);
     ctx.fillStyle = '#f8e5b5';
     ctx.fill();
-    const labelWidth = ctx.measureText(star.name).width;
-    const labelX = Math.max(4, Math.min(x + 8, width - labelWidth - 4));
-    const box = [labelX, y - 17, labelX + labelWidth, y + 1];
-    if (drawn.some(other => box[0] < other[2] + 6 && box[2] > other[0] - 6 &&
-      box[1] < other[3] && box[3] > other[1])) continue;
-    drawn.push(box);
-    ctx.strokeStyle = '#080d19';
-    ctx.lineWidth = 3;
-    ctx.strokeText(star.name, labelX, y - 5);
-    ctx.fillText(star.name, labelX, y - 5);
+    label(star.name, x + 8, y - 5, '#f8e5b5', '600 13px system-ui');
   }
 }
 
+byId('sky-constellation-toggle').onclick = event => {
+  skyConstellations = !skyConstellations;
+  event.currentTarget.setAttribute('aria-pressed', skyConstellations);
+  updateSkyLabelStatus();
+  draw();
+};
 byId('sky-label-toggle').onclick = event => {
   skyLabels = !skyLabels;
   event.currentTarget.setAttribute('aria-pressed', skyLabels);
