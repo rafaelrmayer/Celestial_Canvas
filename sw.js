@@ -1,9 +1,9 @@
-const shellCache = 'celestial-shell-v4';
+const shellCache = 'celestial-shell-v5';
 const detectorCache = 'celestial-hands-0.4.1675469240';
 const modelUrl = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
 const scope = new URL(self.registration.scope);
 const shell = new URL('index.html', scope).href;
-const scripts = ['validation.js', 'catalog.js', 'sky-guide.js'].map(file => new URL(file, scope).href);
+const scripts = ['validation.js', 'catalog.js', 'sky-guide.js?v=5'].map(file => new URL(file, scope).href);
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
