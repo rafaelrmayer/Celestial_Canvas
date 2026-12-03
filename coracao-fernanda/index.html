@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#040b25">
+<title>Fernanda · Coração de estrelas</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#edf6ff;background:#040b25;background:radial-gradient(ellipse at 50% 34%,#163c77 0%,#081937 42%,#030719 88%)}canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}main{position:relative;min-height:100svh;display:grid;place-content:center;justify-items:center;gap:clamp(20px,5vh,52px);padding:32px 22px 64px}h1{margin:0;color:#e2f5ff;font:italic clamp(2.4rem,8vw,4.6rem)/1 Georgia,serif;text-shadow:0 0 23px #339cff}svg{display:block;width:min(76vw,480px);max-height:52svh;overflow:visible}polyline{fill:none;stroke:#65d8ff;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;filter:drop-shadow(0 0 6px #28baff) drop-shadow(0 0 15px #2490ff);animation:trace 3.5s .4s both ease-in-out}circle{fill:#e0f8ff;filter:drop-shadow(0 0 5px #40ceff)}blockquote{margin:0;max-width:690px;text-align:center;font:italic clamp(1.2rem,4vw,2rem)/1.48 Georgia,serif;text-wrap:balance;animation:appear 1.35s 3.8s both ease-out;text-shadow:0 2px 12px #020a24}@keyframes trace{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes appear{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}@media(prefers-reduced-motion:reduce){polyline,blockquote{animation:none}}
+</style>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<main>
+<h1>Fernanda</h1>
+<svg viewBox="0 0 320 278" role="img" aria-label="Constelação em forma de coração, traçada em azul-neon">
+<polyline pathLength="1" points="160,254 107,218 66,181 35,137 28,97 44,62 75,43 110,43 139,58 160,82 184,57 214,43 247,44 277,65 292,101 284,140 254,182 213,220 160,254"/>
+<g id="constelacao"></g>
+</svg>
+<blockquote>Diante da vastidão do tempo e da imensidão do universo, é um imenso prazer para mim dividir um planeta e uma época com você.</blockquote>
+</main>
+<script>
+const heart = document.querySelector('polyline').points;
+const constellation = document.querySelector('#constelacao');
+for (let i = 0; i < heart.numberOfItems - 1; i++) {
+  const {x, y} = heart.getItem(i);
+  const star = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  star.setAttribute('cx', x);
+  star.setAttribute('cy', y);
+  star.setAttribute('r', i % 3 === 0 ? 2.7 : 1.8);
+  constellation.append(star);
+}
+const sky = document.querySelector('canvas');
+const ctx = sky.getContext('2d');
+const stars = Array.from({length: 460}, () => ({
+  x: Math.random(), y: Math.random(), size: Math.random(), glow: Math.random()
+}));
+function paintSky() {
+  const scale = Math.min(devicePixelRatio, 2);
+  const {width, height} = sky.getBoundingClientRect();
+  sky.width = width * scale;
+  sky.height = height * scale;
+  ctx.scale(scale, scale);
+  for (const {x, y, size, glow} of stars) {
+    ctx.fillStyle = 'rgba(178,218,255,' + (.17 + glow * .64) + ')';
+    ctx.beginPath();
+    ctx.arc(x * width, y * height, .35 + size ** 4 * 1.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+paintSky();
+addEventListener('resize', paintSky);
+</script>
+</body>
+</html>
